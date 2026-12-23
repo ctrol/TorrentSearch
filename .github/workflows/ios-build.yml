@@ -18,8 +18,8 @@ env:
 
 jobs:
   build:
-    # macos-latest 兼容性更好；若仍失败可改为 macos-13
-    runs-on: macos-latest
+    # 使用 Intel runner：macOS arm64 runner 容量紧张时容易长时间排队甚至被取消
+    runs-on: macos-15-intel
     timeout-minutes: 60
 
     steps:
