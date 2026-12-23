@@ -93,7 +93,7 @@ private struct SourceLoginWebView: UIViewRepresentable {
         private let onCookies: ([HTTPCookie]) -> Void
 
         init(hosts: [String], onCookies: @escaping ([HTTPCookie]) -> Void) {
-            self.hosts = hosts.map { $0.lowercased() }
+            self.hosts = hosts.map { AuthURLResolver.normalizedHost($0) }
             self.onCookies = onCookies
         }
 
@@ -101,7 +101,8 @@ private struct SourceLoginWebView: UIViewRepresentable {
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
                 guard let self else { return }
                 let matched = cookies.filter { cookie in
-                    let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                    let trimmed = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                    let domain = AuthURLResolver.normalizedHost(trimmed)
                     return self.hosts.contains(domain) || self.hosts.contains { $0.hasSuffix("." + domain) }
                 }.sorted { "\($0.domain)\($0.name)" < "\($1.domain)\($1.name)" }
                 self.onCookies(matched)

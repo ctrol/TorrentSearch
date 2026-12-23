@@ -96,10 +96,11 @@ actor SourceHTTPClient {
         guard let scheme = url.scheme?.lowercased(), scheme == "https" else {
             throw EngineError.notHTTPS(url: urlString)
         }
-        guard let host = url.host?.lowercased() else {
+        guard let rawHost = url.host else {
             throw EngineError.invalidURL(urlString)
         }
-        let allowed = Set(allowedHosts.map { $0.lowercased() })
+        let host = AuthURLResolver.normalizedHost(rawHost)
+        let allowed = Set(allowedHosts.map { AuthURLResolver.normalizedHost($0) })
         if !allowed.contains(host) {
             throw EngineError.hostNotAllowed(host: host, sourceId: sourceId)
         }

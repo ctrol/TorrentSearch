@@ -32,12 +32,23 @@ enum AuthURLResolver {
         }
 
         guard components.scheme?.lowercased() == "https",
-              let host = components.host?.lowercased(),
-              Set(allowedHosts.map { $0.lowercased() }).contains(host),
+              let rawHost = components.host,
               let result = components.url?.absoluteString else {
             throw EngineError.authInvalid(reason: "地址必须是白名单域名下的 HTTPS 地址：\(raw)")
         }
+        // IDN 域名：URLComponents.host 可能返回 Unicode，而 URL.host / manifest.hosts 为 punycode
+        let host = normalizedHost(rawHost)
+        guard Set(allowedHosts.map { normalizedHost($0) }).contains(host) else {
+            throw EngineError.authInvalid(reason: "地址必须是白名单域名下的 HTTPS 地址：\(raw)")
+        }
         return result
+    }
+
+    /// 将主机名统一规范化为 IDNA ASCII（punycode）小写形式
+    static func normalizedHost(_ raw: String) -> String {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty, !lower.utf8.allSatisfy({ $0 < 128 }) else { return lower }
+        return URL(string: "https://" + lower)?.host?.lowercased() ?? lower
     }
 
     /// 解析登录页地址；非法或超出白名单时返回 nil
@@ -50,8 +61,8 @@ enum AuthURLResolver {
     static func parseAbsolute(_ raw: String, allowedHosts: [String]) throws -> URL {
         guard let url = URL(string: raw),
               let scheme = url.scheme?.lowercased(), scheme == "https",
-              let host = url.host?.lowercased(),
-              Set(allowedHosts.map { $0.lowercased() }).contains(host) else {
+              let host = url.host,
+              Set(allowedHosts.map { normalizedHost($0) }).contains(normalizedHost(host)) else {
             throw EngineError.authInvalid(reason: "基准地址必须是白名单域名下的 HTTPS 地址：\(raw)")
         }
         return url

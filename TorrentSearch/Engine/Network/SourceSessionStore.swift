@@ -52,11 +52,12 @@ actor SourceSessionStore {
     }
 
     func cookieHeader(for url: URL, sourceId: String) -> String? {
-        let host = (url.host ?? "").lowercased()
+        let host = AuthURLResolver.normalizedHost(url.host ?? "")
         let path = url.path.isEmpty ? "/" : url.path
         let pairs = cookies(for: sourceId).filter { cookie in
             if let expires = cookie.expiresDate, expires < Date() { return false }
-            let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let trimmed = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let domain = AuthURLResolver.normalizedHost(trimmed)
             guard !domain.isEmpty, host == domain || host.hasSuffix("." + domain) else { return false }
             return path.hasPrefix(cookie.path)
         }.map { "\($0.name)=\($0.value)" }
