@@ -68,7 +68,7 @@ actor AuthHandshake {
         if rule.auth?.type == "pow-rsw", !isHandshakeFresh(for: source.manifest.id) {
             try await performHandshake(rule.auth!, rule: rule, source: source)
         }
-        return sessions.cookies(for: source.manifest.id)
+        return await sessions.cookies(for: source.manifest.id)
     }
 
     // MARK: - Private
