@@ -81,7 +81,7 @@ enum OnlineModuleService {
                     throw EngineError.httpStatus(code: http.statusCode, url: url.absoluteString)
                 }
                 // ZIP 魔数校验，防止镜像返回 HTML 错误页
-                guard data.count > 4, data.prefix(4) == Data("PK\x03\x04".utf8) else {
+                guard data.count > 4, data.prefix(4) == Data([0x50, 0x4B, 0x03, 0x04]) else {
                     throw EngineError.zipInvalid(reason: "下载内容不是有效的 ZIP 模块")
                 }
                 if let expected = entry.sha256?.lowercased(), !expected.isEmpty {
