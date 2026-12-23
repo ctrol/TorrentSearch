@@ -14,12 +14,11 @@ struct ModuleDocumentPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         // asCopy: true 由系统把文件复制到 App 临时目录，回调后可直接读取
         let picker = UIDocumentPickerViewController(
-            forOpeningContentTypes: [.zipArchive, .item],
+            forOpeningContentTypes: [.zip, .item],
             asCopy: true
         )
         picker.delegate = context.coordinator
         picker.allowsMultipleSelection = false
-        picker.modalPresentationStyle = .formSheet
         return picker
     }
 
