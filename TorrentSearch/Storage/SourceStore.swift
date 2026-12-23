@@ -20,12 +20,24 @@ final class SourceStore: ObservableObject {
     }
 
     func load() {
-        guard let data = defaults.data(forKey: key),
-              let list = try? JSONDecoder().decode([InstalledSource].self, from: data) else {
-            sources = []
-            return
+        var saved: [InstalledSource] = []
+        if let data = defaults.data(forKey: key) {
+            saved = (try? JSONDecoder().decode([InstalledSource].self, from: data)) ?? []
         }
-        sources = list.sorted { $0.manifest.name.localizedCompare($1.manifest.name) == .orderedAscending }
+        // 内置源随 App 更新，仅沿用用户保存的启用状态
+        let enabledByID = Dictionary(
+            saved.map { ($0.manifest.id, $0.enabled) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let builtins: [InstalledSource] = loader.loadBuiltinSources().map { source in
+            var copy = source
+            copy.enabled = enabledByID[source.manifest.id] ?? true
+            return copy
+        }
+        let custom = saved.filter { !$0.isBuiltin }
+        sources = (custom + builtins).sorted {
+            $0.manifest.name.localizedCompare($1.manifest.name) == .orderedAscending
+        }
     }
 
     private func persist() {
@@ -71,6 +83,7 @@ final class SourceStore: ObservableObject {
     }
 
     func remove(id: String) throws {
+        guard let source = sources.first(where: { $0.manifest.id == id }), !source.isBuiltin else { return }
         try loader.removeModuleDirectory(id: id)
         sources.removeAll { $0.manifest.id == id }
         persist()

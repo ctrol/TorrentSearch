@@ -1,15 +1,18 @@
 import Foundation
 
-/// 网络客户端：HTTPS 强制 + hosts 白名单
+/// 网络客户端：HTTPS 强制 + hosts 白名单 + 可选 Cookie 握手
 actor SourceHTTPClient {
     static let shared = SourceHTTPClient()
 
     private let session: URLSession
+    private var lastHandshake: [String: Date] = [:]
 
     private init() {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 30
+        // 同一 session 内共享 Cookie，供握手后自动携带
+        config.httpCookieStorage = HTTPCookieStorage()
         config.httpAdditionalHeaders = [
             "Accept": "text/html,application/json,*/*"
         ]
@@ -23,6 +26,62 @@ actor SourceHTTPClient {
     }
 
     func get(
+        urlString: String,
+        headers: [String: String]?,
+        allowedHosts: [String],
+        sourceId: String,
+        handshake: SourceRule.HandshakeConfig? = nil
+    ) async throws -> Response {
+        if let handshake {
+            try await performHandshake(handshake, allowedHosts: allowedHosts, sourceId: sourceId)
+        }
+
+        do {
+            return try await request(
+                method: "GET",
+                urlString: urlString,
+                headers: headers,
+                allowedHosts: allowedHosts,
+                sourceId: sourceId
+            )
+        } catch let error as EngineError {
+            // 若站点 Cookie 失效触发 429，重新握手后重试一次
+            if case .httpStatus(429, _) = error, let handshake {
+                try await performHandshake(handshake, allowedHosts: allowedHosts, sourceId: sourceId, force: true)
+                return try await request(
+                    method: "GET",
+                    urlString: urlString,
+                    headers: headers,
+                    allowedHosts: allowedHosts,
+                    sourceId: sourceId
+                )
+            }
+            throw error
+        }
+    }
+
+    private func performHandshake(
+        _ config: SourceRule.HandshakeConfig,
+        allowedHosts: [String],
+        sourceId: String,
+        force: Bool = false
+    ) async throws {
+        if !force, let last = lastHandshake[sourceId], Date().timeIntervalSince(last) < 30 {
+            return
+        }
+        let method = (config.method ?? "POST").uppercased()
+        _ = try await request(
+            method: method,
+            urlString: config.url,
+            headers: config.headers,
+            allowedHosts: allowedHosts,
+            sourceId: sourceId
+        )
+        lastHandshake[sourceId] = Date()
+    }
+
+    private func request(
+        method: String,
         urlString: String,
         headers: [String: String]?,
         allowedHosts: [String],
@@ -47,7 +106,7 @@ actor SourceHTTPClient {
         }
 
         var request = URLRequest(url: url)
-        request.httpMethod = "GET"
+        request.httpMethod = method
         if let headers {
             for (k, v) in headers {
                 request.setValue(v, forHTTPHeaderField: k)

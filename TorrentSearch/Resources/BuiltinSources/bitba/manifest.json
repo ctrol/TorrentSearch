@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "id": "bitba",
+  "name": "BiT吧",
+  "version": "1.0.0",
+  "author": "TorrentSearch",
+  "description": "内置站源：搜索影视条目并展开详情页种子列表",
+  "hosts": ["www.bitba.net"],
+  "minAppVersion": "1.0.0",
+  "ruleFile": "rule.json"
+}
