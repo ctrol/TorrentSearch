@@ -3,7 +3,7 @@ import ZIPFoundation
 
 /// App 支持的最高规则 api
 enum AppConstants {
-    static let maxSupportedAPI = 1
+    static let maxSupportedAPI = 2
     static let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     static let sourcesDirectoryName = "Sources"
 }
@@ -83,6 +83,20 @@ final class SourceModuleLoader {
         guard fileManager.fileExists(atPath: ruleURL.path) else {
             throw EngineError.missingRuleFile(path: manifest.ruleFile)
         }
+        let ruleData: Data
+        do {
+            ruleData = try Data(contentsOf: ruleURL)
+        } catch {
+            throw EngineError.invalidManifest(reason: "无法读取规则文件 \(manifest.ruleFile)")
+        }
+        do {
+            let rule = try JSONDecoder().decode(SourceRule.self, from: ruleData)
+            try validateRule(rule, manifest: manifest)
+        } catch let error as EngineError {
+            throw error
+        } catch {
+            throw EngineError.invalidManifest(reason: "规则文件无效：\(error.localizedDescription)")
+        }
 
         // 覆盖安装
         let dest = sourcesRoot.appendingPathComponent(manifest.id, isDirectory: true)
@@ -155,6 +169,54 @@ final class SourceModuleLoader {
                 required: min,
                 current: AppConstants.appVersion
             )
+        }
+    }
+
+    private func validateRule(_ rule: SourceRule, manifest: SourceManifest) throws {
+        guard rule.api >= 1 && rule.api <= AppConstants.maxSupportedAPI else {
+            throw EngineError.unsupportedAPI(moduleAPI: rule.api, appAPI: AppConstants.maxSupportedAPI)
+        }
+        if let method = rule.search.method?.uppercased(), method != "GET" && method != "POST" {
+            throw EngineError.authInvalid(reason: "不支持的请求方法：\(method)")
+        }
+
+        guard rule.api <= 1 else {
+            try validateAPITwoFields(rule, manifest: manifest)
+            return
+        }
+        // api=1 模块不应声明握手字段
+        guard rule.auth == nil && rule.login == nil else {
+            throw EngineError.authInvalid(reason: "握手与登录字段需要 api=2")
+        }
+    }
+
+    private func validateAPITwoFields(_ rule: SourceRule, manifest: SourceManifest) throws {
+        if let auth = rule.auth {
+            guard auth.type == "pow-rsw" else {
+                throw EngineError.authUnsupported(type: auth.type)
+            }
+            let challengePath = auth.challengeUrl ?? "/res/pow"
+            let submitPath = auth.submitUrl ?? challengePath
+            _ = try AuthURLResolver.resolve(challengePath, base: rule.search.url, allowedHosts: manifest.hosts)
+            _ = try AuthURLResolver.resolve(submitPath, base: rule.search.url, allowedHosts: manifest.hosts)
+            if let challengeMethod = auth.challengeMethod?.uppercased(), challengeMethod != "GET" {
+                throw EngineError.authInvalid(reason: "挑战请求仅支持 GET")
+            }
+            if let submitMethod = auth.submitMethod?.uppercased(), submitMethod != "POST" {
+                throw EngineError.authInvalid(reason: "提交请求仅支持 POST")
+            }
+            if let maxSteps = auth.maxSteps, maxSteps < 1 || maxSteps > 1_000_000 {
+                throw EngineError.authInvalid(reason: "maxSteps 需在 1...1000000 之间")
+            }
+            if let maxAttempts = auth.maxAttempts, maxAttempts < 1 || maxAttempts > 5 {
+                throw EngineError.authInvalid(reason: "maxAttempts 需在 1...5 之间")
+            }
+        }
+        if let login = rule.login, login.required == true {
+            guard let loginURL = login.url else {
+                throw EngineError.authInvalid(reason: "login.required=true 时必须提供 login.url")
+            }
+            _ = try AuthURLResolver.resolve(loginURL, base: rule.search.url, allowedHosts: manifest.hosts)
         }
     }
 

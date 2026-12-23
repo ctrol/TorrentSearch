@@ -6,13 +6,54 @@ struct SourceRule: Codable {
     let search: SearchConfig
     let list: ListConfig
     let detail: DetailConfig?
+    /// api=2 可选：站点握手声明（如 RSW PoW 验证）
+    let auth: AuthConfig?
+    /// api=2 可选：站点登录声明
+    let login: LoginConfig?
 
     struct SearchConfig: Codable {
         let method: String?
         let url: String
         let headers: [String: String]?
+        /// api=2：请求体模板，支持 {query}、{page}、{y}、{id}、{challenge_id}
+        let body: String?
+        /// api=2：请求体 MIME 类型，默认 application/x-www-form-urlencoded
+        let contentType: String?
         let encoding: String?
         let pageStart: Int?
+    }
+
+    /// api=2：声明式握手配置，具体求解由 App 通用能力执行
+    struct AuthConfig: Codable {
+        /// 当前支持 "pow-rsw"
+        let type: String
+        /// 挑战地址，支持绝对路径或相对 search.url 的路径
+        let challengeUrl: String?
+        /// 提交地址，缺省沿用 challengeUrl
+        let submitUrl: String?
+        /// 挑战方法，默认 GET
+        let challengeMethod: String?
+        /// 提交方法，默认 POST
+        let submitMethod: String?
+        /// 挑战响应中挑战 id 的字段名，默认 challenge_id
+        let idField: String?
+        /// 提交字段模板，如 {"y": "{y}", "id": "{challenge_id}"}
+        let submitFields: [String: String]?
+        /// 判定响应为验证页的关键词，默认 "浏览器安全验证"
+        let verifyKeyword: String?
+        /// 最多握手重试次数，默认 2
+        let maxAttempts: Int?
+        /// PoW 最大计算步数上限，默认 500000（防止恶意模块消耗设备算力）
+        let maxSteps: Int?
+    }
+
+    /// api=2：声明式登录配置
+    struct LoginConfig: Codable {
+        let required: Bool?
+        /// 登录页地址，绝对路径或相对路径
+        let url: String?
+        /// 判定响应为「未登录」的关键词，默认 "未登录"
+        let detectKeyword: String?
     }
 
     struct ListConfig: Codable {

@@ -1,0 +1,111 @@
+import SwiftUI
+import WebKit
+
+/// 内嵌登录页：用户在 WebView 中自行登录，完成后仅导出该源白名单域名的 Cookie
+struct SourceLoginView: View {
+    let source: InstalledSource
+    let loginURL: URL
+    var onSaved: (() -> Void)?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var collectedCookies: [HTTPCookie] = []
+    @State private var reloadToken = 0
+    @State private var message = "在页面中完成登录，然后点击「保存登录状态」。账号凭据不会离开本机。"
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+
+                SourceLoginWebView(
+                    url: loginURL,
+                    hosts: source.manifest.hosts,
+                    reloadToken: reloadToken,
+                    onCookies: { collectedCookies = $0 }
+                )
+                .id(source.manifest.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                HStack(spacing: 12) {
+                    Button("刷新页面") { reloadToken += 1 }
+                        .buttonStyle(.bordered)
+                    Button("保存登录状态") {
+                        Task {
+                            await SourceSessionStore.shared.mergeCookies(
+                                collectedCookies, for: source.manifest.id
+                            )
+                            onSaved?()
+                            dismiss()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(collectedCookies.isEmpty)
+                }
+                .padding(12)
+            }
+            .navigationTitle("登录 \(source.manifest.name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct SourceLoginWebView: UIViewRepresentable {
+    let url: URL
+    let hosts: [String]
+    let reloadToken: Int
+    let onCookies: ([HTTPCookie]) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(hosts: hosts, onCookies: onCookies)
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        // 使用非持久化存储，避免污染系统默认 WebView 数据；登录后由 App 显式导出 Cookie 到 Keychain
+        config.websiteDataStore = .nonPersistent()
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = context.coordinator
+        webView.load(URLRequest(url: url))
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        guard reloadToken != context.coordinator.lastReloadToken else { return }
+        context.coordinator.lastReloadToken = reloadToken
+        if reloadToken > 0 {
+            uiView.reload()
+        }
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var lastReloadToken = 0
+        private let hosts: [String]
+        private let onCookies: ([HTTPCookie]) -> Void
+
+        init(hosts: [String], onCookies: @escaping ([HTTPCookie]) -> Void) {
+            self.hosts = hosts.map { $0.lowercased() }
+            self.onCookies = onCookies
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
+                guard let self else { return }
+                let matched = cookies.filter { cookie in
+                    let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                    return self.hosts.contains(domain) || self.hosts.contains { $0.hasSuffix("." + domain) }
+                }.sorted { "\($0.domain)\($0.name)" < "\($1.domain)\($1.name)" }
+                self.onCookies(matched)
+            }
+        }
+    }
+}

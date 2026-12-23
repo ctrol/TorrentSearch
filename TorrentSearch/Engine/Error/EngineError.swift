@@ -32,6 +32,14 @@ enum EngineError: LocalizedError {
     case transformFailed(op: String, field: String, sourceId: String, underlying: String)
     case missingBaseURL(field: String)
 
+    // 握手与登录（api=2）
+    case authUnsupported(type: String)
+    case authInvalid(reason: String)
+    case powFailed(reason: String)
+    case authLimitExceeded(reason: String)
+    case loginRequired(sourceId: String)
+    case loginFailed(reason: String)
+
     // 业务
     case noEnabledSources
     case cancelled
@@ -60,6 +68,12 @@ enum EngineError: LocalizedError {
         case .invalidTransformParams(let op, let r): return "变换参数错误（\(op)）：\(r)"
         case .transformFailed(let op, let f, _, _): return "数据处理失败（\(op) / \(f)）"
         case .missingBaseURL: return "无法将相对链接转为绝对链接"
+        case .authUnsupported(let t): return "此模块要求的握手方式不受支持：\(t)"
+        case .authInvalid(let r): return "模块握手配置无效：\(r)"
+        case .powFailed(let r): return "站点验证求解失败：\(r)"
+        case .authLimitExceeded(let r): return "站点验证重试失败：\(r)"
+        case .loginRequired: return "该源需要登录，请在「源管理」中点击「登录」"
+        case .loginFailed(let r): return "登录状态保存失败：\(r)"
         case .noEnabledSources: return "请先在「源管理」中启用至少一个源"
         case .cancelled: return "已取消"
         }
@@ -90,6 +104,12 @@ enum EngineError: LocalizedError {
         case .invalidTransformParams(let op, let r): return "invalidTransformParams op=\(op) \(r)"
         case .transformFailed(let op, let f, let s, let u): return "transformFailed op=\(op) field=\(f) sourceId=\(s) underlying=\(u)"
         case .missingBaseURL(let f): return "missingBaseURL field=\(f)"
+        case .authUnsupported(let t): return "authUnsupported type=\(t)"
+        case .authInvalid(let r): return "authInvalid \(r)"
+        case .powFailed(let r): return "powFailed \(r)"
+        case .authLimitExceeded(let r): return "authLimitExceeded \(r)"
+        case .loginRequired(let s): return "loginRequired sourceId=\(s)"
+        case .loginFailed(let r): return "loginFailed \(r)"
         case .noEnabledSources: return "noEnabledSources"
         case .cancelled: return "cancelled"
         }

@@ -12,6 +12,7 @@ actor SearchService {
     static let shared = SearchService()
 
     private let client = SourceHTTPClient.shared
+    private let handshake = AuthHandshake.shared
 
     func search(
         query: String,
@@ -56,11 +57,17 @@ actor SearchService {
             .replacingOccurrences(of: "{page}", with: String(pageNum))
 
         do {
-            let response = try await client.get(
+            let apitwo = rule.api >= 2
+            let method = apitwo ? (rule.search.method ?? "GET") : "GET"
+            let body = apitwo ? rule.search.body?
+                .replacingOccurrences(of: "{query}", with: encodedQuery)
+                .replacingOccurrences(of: "{page}", with: String(pageNum)) : nil
+            let response = try await requestForRule(
+                method: method,
                 urlString: urlString,
-                headers: rule.search.headers,
-                allowedHosts: source.manifest.hosts,
-                sourceId: source.manifest.id
+                body: body,
+                rule: rule,
+                source: source
             )
             let cards = try ListParser.parse(
                 data: response.data,
@@ -105,6 +112,33 @@ actor SearchService {
         }
     }
 
+    /// api=1 走原 GET 路径；api=2 走带握手的会话路径
+    private func requestForRule(
+        method: String,
+        urlString: String,
+        body: String?,
+        rule: SourceRule,
+        source: InstalledSource
+    ) async throws -> SourceHTTPClient.Response {
+        if rule.api >= 2 {
+            return try await handshake.request(
+                method: method,
+                urlString: urlString,
+                headers: rule.search.headers,
+                body: body,
+                contentType: rule.search.contentType,
+                rule: rule,
+                source: source
+            )
+        }
+        return try await client.get(
+            urlString: urlString,
+            headers: rule.search.headers,
+            allowedHosts: source.manifest.hosts,
+            sourceId: source.manifest.id
+        )
+    }
+
     /// 按详情页规则展开搜索结果，分批并发避免触发站点限流；单个详情失败不影响其他结果
     private func expandDetails(
         _ cards: [TorrentItem],
@@ -125,11 +159,12 @@ actor SearchService {
                     guard let detailURL = card.detailUrl else { continue }
                     group.addTask {
                         do {
-                            let response = try await self.client.get(
+                            let response = try await self.requestForRule(
+                                method: "GET",
                                 urlString: detailURL,
-                                headers: rule.search.headers,
-                                allowedHosts: source.manifest.hosts,
-                                sourceId: source.manifest.id
+                                body: nil,
+                                rule: rule,
+                                source: source
                             )
                             return try ListParser.parseList(
                                 data: response.data,

@@ -11,6 +11,8 @@ struct SourcesView: View {
     @State private var testQuery = "test"
     @State private var testLog = ""
     @State private var isTesting = false
+    @State private var loginTarget: InstalledSource?
+    @State private var loginURL: URL?
 
     var body: some View {
         NavigationStack {
@@ -51,6 +53,13 @@ struct SourcesView: View {
             .sheet(item: $testingSource) { source in
                 testSheet(source)
             }
+            .sheet(item: $loginTarget) { source in
+                if let loginURL {
+                    SourceLoginView(source: source, loginURL: loginURL) {
+                        present("登录状态已保存", "Cookie 已存入本机 Keychain，可用于该源的搜索请求。")
+                    }
+                }
+            }
         }
         .sheet(isPresented: $showImporter) {
             ModuleDocumentPicker(
@@ -84,7 +93,8 @@ struct SourcesView: View {
     }
 
     private func sourceRow(_ source: InstalledSource) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let rule = try? sourceStore.rule(for: source)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(source.manifest.name)
@@ -128,12 +138,38 @@ struct SourcesView: View {
                 }
                 .buttonStyle(.bordered)
 
-                Text(source.enabled ? "搜索时将使用" : "已关闭")
-                    .font(.caption2)
-                    .foregroundStyle(source.enabled ? AppTheme.success : .secondary)
+                if let rule, rule.login?.required == true {
+                    Button {
+                        openLogin(source, rule: rule)
+                    } label: {
+                        Label("登录", systemImage: "person.crop.circle")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                if let authType = rule?.auth?.type {
+                    Text("握手 \(authType)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(source.enabled ? "搜索时将使用" : "已关闭")
+                        .font(.caption2)
+                        .foregroundStyle(source.enabled ? AppTheme.success : .secondary)
+                }
             }
         }
         .padding(.vertical, 6)
+    }
+
+    private func openLogin(_ source: InstalledSource, rule: SourceRule) {
+        guard let urlString = AuthURLResolver.loginURL(for: rule, hosts: source.manifest.hosts),
+              let url = URL(string: urlString) else {
+            present("无法登录", "登录地址无效或不在模块 hosts 白名单内。")
+            return
+        }
+        loginURL = url
+        loginTarget = source
     }
 
     private func testSheet(_ source: InstalledSource) -> some View {
@@ -225,7 +261,11 @@ struct SourcesView: View {
         do {
             let rule = try sourceStore.rule(for: source)
             log += "rule list.type=\(rule.list.type) item=\(rule.list.item)\n"
-            log += "search.url=\(rule.search.url)\n\n"
+            log += "search.url=\(rule.search.url)\n"
+            log += "search.method=\(rule.search.method ?? "GET")\n"
+            if let auth = rule.auth { log += "auth.type=\(auth.type)\n" }
+            if let login = rule.login, login.required == true { log += "login.required=true\n" }
+            log += "\n"
             let results = await SearchService.shared.search(
                 query: q,
                 sources: [source],
