@@ -21,7 +21,7 @@ actor SourceSessionStore {
         let cookies = plist.compactMap { dict -> HTTPCookie? in
             var props: [HTTPCookiePropertyKey: Any] = [:]
             for (k, v) in dict {
-                if let key = HTTPCookiePropertyKey(rawValue: k) { props[key] = v }
+                props[HTTPCookiePropertyKey(rawValue: k)] = v
             }
             return HTTPCookie(properties: props)
         }
