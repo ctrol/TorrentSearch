@@ -8,8 +8,8 @@ actor SourceHTTPClient {
 
     private init() {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 15
-        config.timeoutIntervalForResource = 30
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 60
         config.httpAdditionalHeaders = [
             "Accept": "text/html,application/json,*/*"
         ]
@@ -60,30 +60,35 @@ actor SourceHTTPClient {
             )
         }
 
-        do {
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                throw EngineError.networkUnavailable
+        // 超时自动重试一次，缓解站点偶发响应慢或蜂窝网络抖动
+        for attempt in 0..<2 {
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse else {
+                    throw EngineError.networkUnavailable
+                }
+                guard (200...299).contains(http.statusCode) else {
+                    throw EngineError.httpStatus(code: http.statusCode, url: urlString)
+                }
+                return Response(data: data, url: http.url ?? url, statusCode: http.statusCode)
+            } catch let error as EngineError {
+                throw error
+            } catch let urlError as URLError {
+                if urlError.code == .timedOut && attempt == 0 { continue }
+                switch urlError.code {
+                case .timedOut:
+                    throw EngineError.timeout(url: urlString, seconds: 30)
+                case .notConnectedToInternet, .networkConnectionLost:
+                    throw EngineError.networkUnavailable
+                case .serverCertificateUntrusted, .secureConnectionFailed:
+                    throw EngineError.sslError(detail: urlError.localizedDescription)
+                default:
+                    throw EngineError.sslError(detail: urlError.localizedDescription)
+                }
+            } catch {
+                throw EngineError.sslError(detail: error.localizedDescription)
             }
-            guard (200...299).contains(http.statusCode) else {
-                throw EngineError.httpStatus(code: http.statusCode, url: urlString)
-            }
-            return Response(data: data, url: http.url ?? url, statusCode: http.statusCode)
-        } catch let error as EngineError {
-            throw error
-        } catch let urlError as URLError {
-            switch urlError.code {
-            case .timedOut:
-                throw EngineError.timeout(url: urlString, seconds: 15)
-            case .notConnectedToInternet, .networkConnectionLost:
-                throw EngineError.networkUnavailable
-            case .serverCertificateUntrusted, .secureConnectionFailed:
-                throw EngineError.sslError(detail: urlError.localizedDescription)
-            default:
-                throw EngineError.sslError(detail: urlError.localizedDescription)
-            }
-        } catch {
-            throw EngineError.sslError(detail: error.localizedDescription)
         }
+        throw EngineError.timeout(url: urlString, seconds: 30)
     }
 }
