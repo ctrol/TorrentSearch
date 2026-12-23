@@ -45,3 +45,28 @@ iOS 种子搜索聚合工具（上游）：搜索 + 复制磁力，下载请使�
 ## 法律
 
 请合法使用。完整免责声明见 App「我的」页。
+
+
+## GitHub Actions 云端编译
+
+仓库已包含：
+
+- `project.yml`（[XcodeGen](https://github.com/yonaskolb/XcodeGen) 工程描述）
+- `.github/workflows/ios-build.yml`
+
+推送到 `main` 或在 Actions 里手动 **Run workflow** 后，会在 `macos-14` 上：
+
+1. 安装 XcodeGen 并生成 `.xcodeproj`
+2. 拉取 ZIPFoundation、SwiftSoup
+3. **无签名** Release 构建
+4. 打包 `TorrentSearch-unsigned.ipa` 作为 Artifact
+
+在 Actions 运行记录中下载 **TorrentSearch-unsigned-ipa**，再用你自己的证书 / 侧载工具签名安装。
+
+本地生成工程：
+
+```bash
+brew install xcodegen
+xcodegen generate
+open TorrentSearch.xcodeproj
+```

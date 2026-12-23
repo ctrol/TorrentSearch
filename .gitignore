@@ -24,3 +24,9 @@ Package.resolved
 # Misc
 *.swp
 *~
+
+# Generated / CI
+TorrentSearch.xcodeproj/
+TorrentSearch.xcworkspace/
+build/
+*.ipa
