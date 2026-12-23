@@ -199,9 +199,11 @@ actor AuthHandshake {
     }
 
     private func formEncode(_ fields: [String: String]) -> String {
-        fields.map { key, value in
-            let ek = key.addingPercentEncoding(withAllowedCharacters: .urlFormEncoded) ?? key
-            let ev = value.addingPercentEncoding(withAllowedCharacters: .urlFormEncoded) ?? value
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return fields.map { key, value in
+            let ek = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+            let ev = value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
             return "\(ek)=\(ev)"
         }.joined(separator: "&")
     }
