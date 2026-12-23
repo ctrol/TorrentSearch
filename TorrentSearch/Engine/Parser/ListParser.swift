@@ -103,16 +103,17 @@ enum ListParser {
             let raw = rawValueAt(config.path ?? field)
             guard raw != nil else { values[field] = nil; continue }
             do {
+                let rawString = stringValue(raw)
                 let transforms = try DefaultTransformRegistry.shared.makeTransforms(from: config.transforms)
                 let context = TransformContext(
                     sourceId: sourceId,
                     field: field,
                     baseURL: baseURL,
-                    originalValue: raw
+                    originalValue: rawString
                 )
                 let final = try TransformPipeline.run(
                     transforms: transforms,
-                    initialValue: raw,
+                    initialValue: rawString,
                     context: context
                 )
                 values[field] = final
