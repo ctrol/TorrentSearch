@@ -34,27 +34,32 @@ jobs:
           xcodebuild -version
           xcode-select -p
 
-      - name: Select Xcode (best available)
+      - name: Select Xcode (with usable iOS SDK)
         run: |
-          set -e
-          for app in \
-            /Applications/Xcode_16.2.app \
-            /Applications/Xcode_16.1.app \
-            /Applications/Xcode_16.0.app \
-            /Applications/Xcode_16.app \
-            /Applications/Xcode_15.4.app \
-            /Applications/Xcode_15.3.app \
-            /Applications/Xcode_15.2.app \
-            /Applications/Xcode_15.1.app \
-            /Applications/Xcode_15.0.app \
-            /Applications/Xcode.app
-          do
-            if [ -d "$app" ]; then
-              echo "Using $app"
-              sudo xcode-select -s "$app"
-              break
+          set -euo pipefail
+          has_ios_sdk() {
+            local dev="$1/Contents/Developer"
+            [ -d "$dev/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk" ] || return 1
+            DEVELOPER_DIR="$dev" xcrun --sdk iphoneos --show-sdk-version >/dev/null 2>&1
+          }
+          DEFAULT_XCODE=$(xcode-select -p | sed 's#/Contents/Developer$##')
+          if has_ios_sdk "$DEFAULT_XCODE"; then
+            echo "Using default Xcode: $DEFAULT_XCODE"
+          else
+            FOUND=""
+            for app in /Applications/Xcode*.app; do
+              if has_ios_sdk "$app"; then
+                FOUND="$app"
+                echo "Using $app"
+                sudo xcode-select -s "$app"
+                break
+              fi
+            done
+            if [ -z "$FOUND" ]; then
+              echo "No Xcode with a usable iOS SDK found" >&2
+              exit 1
             fi
-          done
+          fi
           xcodebuild -version
 
       - name: Install XcodeGen
