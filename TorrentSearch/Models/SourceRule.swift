@@ -30,6 +30,14 @@ struct SourceRule: Codable {
 
     struct DetailConfig: Codable {
         let enabled: Bool?
+        /// 详情页列表规则（与 list 同结构）
+        let list: ListConfig?
+        /// 详情页响应编码，缺省沿用 search.encoding
+        let encoding: String?
+        /// 最多展开多少个详情页，防止请求过多
+        let maxItems: Int?
+        /// 是否在详情条目标题前拼接搜索结果标题，默认 true
+        let titlePrefix: Bool?
     }
 }
 
