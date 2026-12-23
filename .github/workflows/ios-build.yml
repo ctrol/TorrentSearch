@@ -74,25 +74,35 @@ jobs:
       - name: Build (unsigned, generic iOS)
         run: |
           set -euo pipefail
+          mkdir -p build
           xcodebuild \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
             -configuration "$CONFIGURATION" \
             -destination "generic/platform=iOS" \
             -derivedDataPath build/DerivedData \
+            CODE_SIGN_STYLE=Manual \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            build | xcpretty || xcodebuild \
-            -project "$PROJECT" \
-            -scheme "$SCHEME" \
-            -configuration "$CONFIGURATION" \
-            -destination "generic/platform=iOS" \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            build
+            build 2>&1 | tee build/xcodebuild.log
+
+      - name: Show build errors
+        if: failure()
+        run: |
+          echo "===== BUILD ERRORS ====="
+          grep -nE "error:|fatal error:|CodeSign|PhaseScriptExecution|No such module|BUILD FAILED" build/xcodebuild.log | head -80 || true
+          echo "===== LAST 80 LINES ====="
+          tail -n 80 build/xcodebuild.log || true
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Package unsigned IPA
         run: |
