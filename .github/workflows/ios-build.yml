@@ -18,23 +18,43 @@ env:
 
 jobs:
   build:
-    runs-on: macos-14
+    # macos-latest 兼容性更好；若仍失败可改为 macos-13
+    runs-on: macos-latest
     timeout-minutes: 60
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Show runner & Xcode
         run: |
-          # 优先使用较新的 Xcode；若不存在则回退
-          if [ -d /Applications/Xcode_15.4.app ]; then
-            sudo xcode-select -s /Applications/Xcode_15.4.app
-          elif [ -d /Applications/Xcode_15.3.app ]; then
-            sudo xcode-select -s /Applications/Xcode_15.3.app
-          elif [ -d /Applications/Xcode_16.app ]; then
-            sudo xcode-select -s /Applications/Xcode_16.app
-          fi
+          uname -m
+          sw_vers || true
+          ls /Applications | grep -i Xcode || true
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Select Xcode (best available)
+        run: |
+          set -e
+          for app in \
+            /Applications/Xcode_16.2.app \
+            /Applications/Xcode_16.1.app \
+            /Applications/Xcode_16.0.app \
+            /Applications/Xcode_16.app \
+            /Applications/Xcode_15.4.app \
+            /Applications/Xcode_15.3.app \
+            /Applications/Xcode_15.2.app \
+            /Applications/Xcode_15.1.app \
+            /Applications/Xcode_15.0.app \
+            /Applications/Xcode.app
+          do
+            if [ -d "$app" ]; then
+              echo "Using $app"
+              sudo xcode-select -s "$app"
+              break
+            fi
+          done
           xcodebuild -version
 
       - name: Install XcodeGen
