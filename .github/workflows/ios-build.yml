@@ -1,0 +1,115 @@
+# 在 GitHub 托管的 macOS Runner 上生成工程并编译。
+# 默认产出「未签名」IPA，便于自行侧载签名。
+# 若配置了签名 Secrets，可改为正式签名构建（见文末说明）。
+
+name: iOS Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  SCHEME: TorrentSearch
+  PROJECT: TorrentSearch.xcodeproj
+  CONFIGURATION: Release
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          # 优先使用较新的 Xcode；若不存在则回退
+          if [ -d /Applications/Xcode_15.4.app ]; then
+            sudo xcode-select -s /Applications/Xcode_15.4.app
+          elif [ -d /Applications/Xcode_15.3.app ]; then
+            sudo xcode-select -s /Applications/Xcode_15.3.app
+          elif [ -d /Applications/Xcode_16.app ]; then
+            sudo xcode-select -s /Applications/Xcode_16.app
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project "$PROJECT" \
+            -scheme "$SCHEME"
+
+      - name: Build (unsigned, generic iOS)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration "$CONFIGURATION" \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            build | xcpretty || xcodebuild \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration "$CONFIGURATION" \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find build/DerivedData/Build/Products -name "TorrentSearch.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "TorrentSearch.app not found"
+            find build/DerivedData/Build/Products -maxdepth 4 -type d || true
+            exit 1
+          fi
+          echo "Found app: $APP_PATH"
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          cd build
+          zip -r TorrentSearch-unsigned.ipa Payload
+          ls -lh TorrentSearch-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TorrentSearch-unsigned-ipa
+          path: build/TorrentSearch-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload app (optional)
+        uses: actions/upload-artifact@v4
+        with:
+          name: TorrentSearch-app
+          path: build/Payload/TorrentSearch.app
+          if-no-files-found: ignore
+          retention-days: 7
+
+# --- 可选：带签名构建 ---
+# 在仓库 Settings → Secrets 中配置：
+#   BUILD_CERTIFICATE_BASE64, P12_PASSWORD, KEYCHAIN_PASSWORD,
+#   BUILD_PROVISION_PROFILE_BASE64, DEVELOPMENT_TEAM
+# 然后可增加一步安装证书，并将 xcodebuild 改为：
+#   CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=... PROVISIONING_PROFILE_SPECIFIER=...
+# 当前默认不依赖 Secrets，便于侧载场景自行签名。
