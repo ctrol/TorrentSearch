@@ -23,7 +23,6 @@ actor SourceHTTPClient {
         config.httpAdditionalHeaders = ["Accept": "text/html,application/json,*/*"]
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
-        config.httpShouldAcceptCookiesLocally = false
         session = URLSession(configuration: config)
     }
 
