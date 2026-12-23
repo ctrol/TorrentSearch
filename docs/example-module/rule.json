@@ -1,0 +1,51 @@
+{
+  "api": 1,
+  "search": {
+    "method": "GET",
+    "url": "https://example.com/search?q={query}&page={page}",
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    },
+    "encoding": "utf-8",
+    "pageStart": 1
+  },
+  "list": {
+    "type": "html",
+    "item": ".torrent-item",
+    "fields": {
+      "title": {
+        "selector": ".title a",
+        "attr": "text",
+        "transforms": ["trim"]
+      },
+      "size": {
+        "selector": ".size",
+        "attr": "text",
+        "transforms": ["trim"]
+      },
+      "seeders": {
+        "selector": ".seeders",
+        "attr": "text",
+        "transforms": ["toInt"]
+      },
+      "leechers": {
+        "selector": ".leechers",
+        "attr": "text",
+        "transforms": ["toInt"]
+      },
+      "magnet": {
+        "selector": "a[href^='magnet:']",
+        "attr": "href",
+        "transforms": ["trim", "magnetNormalize"]
+      },
+      "detailUrl": {
+        "selector": ".title a",
+        "attr": "href",
+        "transforms": ["toAbsolute"]
+      }
+    }
+  },
+  "detail": {
+    "enabled": false
+  }
+}

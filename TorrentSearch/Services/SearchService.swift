@@ -1,0 +1,95 @@
+import Foundation
+
+struct SourceSearchResult {
+    let sourceId: String
+    let sourceName: String
+    let items: [TorrentItem]
+    let error: EngineError?
+}
+
+/// 编排多源并发搜索
+actor SearchService {
+    static let shared = SearchService()
+
+    private let client = SourceHTTPClient.shared
+
+    func search(
+        query: String,
+        sources: [InstalledSource],
+        rules: [String: SourceRule],
+        page: Int = 1
+    ) async -> [SourceSearchResult] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        return await withTaskGroup(of: SourceSearchResult.self) { group in
+            for source in sources {
+                guard let rule = rules[source.manifest.id] else { continue }
+                group.addTask {
+                    await self.searchOne(
+                        query: trimmed,
+                        page: page,
+                        source: source,
+                        rule: rule
+                    )
+                }
+            }
+            var results: [SourceSearchResult] = []
+            for await r in group {
+                results.append(r)
+            }
+            return results
+        }
+    }
+
+    private func searchOne(
+        query: String,
+        page: Int,
+        source: InstalledSource,
+        rule: SourceRule
+    ) async -> SourceSearchResult {
+        let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        let pageStart = rule.search.pageStart ?? 1
+        let pageNum = max(pageStart, page)
+        let urlString = rule.search.url
+            .replacingOccurrences(of: "{query}", with: encodedQuery)
+            .replacingOccurrences(of: "{page}", with: String(pageNum))
+
+        do {
+            let response = try await client.get(
+                urlString: urlString,
+                headers: rule.search.headers,
+                allowedHosts: source.manifest.hosts,
+                sourceId: source.manifest.id
+            )
+            let items = try ListParser.parse(
+                data: response.data,
+                baseURL: response.url,
+                rule: rule,
+                sourceId: source.manifest.id,
+                sourceName: source.manifest.name,
+                encodingName: rule.search.encoding
+            )
+            return SourceSearchResult(
+                sourceId: source.manifest.id,
+                sourceName: source.manifest.name,
+                items: items,
+                error: nil
+            )
+        } catch let error as EngineError {
+            return SourceSearchResult(
+                sourceId: source.manifest.id,
+                sourceName: source.manifest.name,
+                items: [],
+                error: error
+            )
+        } catch {
+            return SourceSearchResult(
+                sourceId: source.manifest.id,
+                sourceName: source.manifest.name,
+                items: [],
+                error: .sslError(detail: error.localizedDescription)
+            )
+        }
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "id": "example-tracker",
+  "name": "示例站",
+  "version": "1.0.0",
+  "author": "example",
+  "description": "规则编写示例，请替换为真实公开站后使用。仅供学习。",
+  "hosts": ["example.com", "www.example.com"],
+  "minAppVersion": "1.0.0",
+  "ruleFile": "rule.json"
+}
