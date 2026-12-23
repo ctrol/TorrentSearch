@@ -79,50 +79,13 @@ final class SourceModuleLoader {
     }
 
     func loadRule(for source: InstalledSource) throws -> SourceRule {
-        let dir: URL
-        if source.isBuiltin, let builtin = builtinDirectory(for: source.manifest.id) {
-            dir = builtin
-        } else {
-            dir = sourcesRoot.appendingPathComponent(source.directoryName, isDirectory: true)
-        }
+        let dir = sourcesRoot.appendingPathComponent(source.directoryName, isDirectory: true)
         let ruleURL = dir.appendingPathComponent(source.manifest.ruleFile)
         guard fileManager.fileExists(atPath: ruleURL.path) else {
             throw EngineError.missingRuleFile(path: source.manifest.ruleFile)
         }
         let data = try Data(contentsOf: ruleURL)
         return try JSONDecoder().decode(SourceRule.self, from: data)
-    }
-
-    /// 读取随 App 一起分发的内置站源
-    func loadBuiltinSources() -> [InstalledSource] {
-        let now = Date()
-        return ["bitba"].compactMap { id in
-            guard let dir = builtinDirectory(for: id),
-                  let manifestData = try? Data(contentsOf: dir.appendingPathComponent("manifest.json")),
-                  let manifest = try? JSONDecoder().decode(SourceManifest.self, from: manifestData),
-                  (try? validate(manifest: manifest)) != nil,
-                  fileManager.fileExists(atPath: dir.appendingPathComponent(manifest.ruleFile).path)
-            else { return nil }
-            return InstalledSource(
-                manifest: manifest,
-                enabled: true,
-                directoryName: id,
-                installedAt: now,
-                updatedAt: now,
-                isBuiltin: true
-            )
-        }
-    }
-
-    private func builtinDirectory(for id: String) -> URL? {
-        let subdir = "BuiltinSources/\(id)"
-        let candidates = [
-            Bundle.main.resourceURL?.appendingPathComponent(subdir, isDirectory: true),
-            Bundle.main.url(forResource: "manifest", withExtension: "json", subdirectory: subdir)?.deletingLastPathComponent()
-        ]
-        return candidates.compactMap { $0 }.first {
-            fileManager.fileExists(atPath: $0.appendingPathComponent("manifest.json").path)
-        }
     }
 
     func moduleDirectory(for id: String) -> URL {

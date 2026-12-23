@@ -11,52 +11,30 @@ enum ListParser {
         sourceName: String,
         encodingName: String?
     ) throws -> [TorrentItem] {
-        try parseList(
-            data: data,
-            baseURL: baseURL,
-            listRule: rule.list,
-            encodingName: encodingName,
-            sourceId: sourceId,
-            sourceName: sourceName
-        )
-    }
-
-    /// 解析任意一层列表（搜索页或详情页），titlePrefix 用于在详情条目前拼接父标题
-    static func parseList(
-        data: Data,
-        baseURL: URL,
-        listRule: SourceRule.ListConfig,
-        encodingName: String?,
-        sourceId: String,
-        sourceName: String,
-        titlePrefix: String? = nil
-    ) throws -> [TorrentItem] {
         let responseEncoding: String.Encoding = encodingName.flatMap { encodingFromName($0) } ?? .utf8
         guard let htmlOrText = String(data: data, encoding: responseEncoding) else {
             throw EngineError.encodingFailed(encoding: encodingName ?? "utf-8")
         }
 
-        switch listRule.type.lowercased() {
+        switch rule.list.type.lowercased() {
         case "html":
             return try parseHTML(
                 htmlOrText,
                 baseURL: baseURL,
-                listRule: listRule,
+                rule: rule,
                 sourceId: sourceId,
-                sourceName: sourceName,
-                titlePrefix: titlePrefix
+                sourceName: sourceName
             )
         case "json":
             return try parseJSON(
                 data,
                 baseURL: baseURL,
-                listRule: listRule,
+                rule: rule,
                 sourceId: sourceId,
-                sourceName: sourceName,
-                titlePrefix: titlePrefix
+                sourceName: sourceName
             )
         default:
-            throw EngineError.invalidManifest(reason: "unsupported list.type \(listRule.type)")
+            throw EngineError.invalidManifest(reason: "unsupported list.type \(rule.list.type)")
         }
     }
 
@@ -65,17 +43,16 @@ enum ListParser {
     private static func parseHTML(
         _ html: String,
         baseURL: URL,
-        listRule: SourceRule.ListConfig,
+        rule: SourceRule,
         sourceId: String,
-        sourceName: String,
-        titlePrefix: String?
+        sourceName: String
     ) throws -> [TorrentItem] {
         let doc = try SwiftSoup.parse(html, baseURL.absoluteString)
-        let elements = try doc.select(listRule.item)
+        let elements = try doc.select(rule.list.item)
         if elements.isEmpty() {
             throw EngineError.parseNoItems(
                 sourceId: sourceId,
-                detail: "list.item selector matched 0 nodes: \(listRule.item)"
+                detail: "list.item selector matched 0 nodes: \(rule.list.item)"
             )
         }
 
@@ -85,11 +62,10 @@ enum ListParser {
                 rawFields: { field, config in
                     try extractHTMLField(el, config: config)
                 },
-                listRule: listRule,
+                rule: rule,
                 baseURL: baseURL,
                 sourceId: sourceId,
-                sourceName: sourceName,
-                titlePrefix: titlePrefix
+                sourceName: sourceName
             ) {
                 items.append(item)
             }
@@ -119,17 +95,16 @@ enum ListParser {
     private static func parseJSON(
         _ data: Data,
         baseURL: URL,
-        listRule: SourceRule.ListConfig,
+        rule: SourceRule,
         sourceId: String,
-        sourceName: String,
-        titlePrefix: String?
+        sourceName: String
     ) throws -> [TorrentItem] {
         let json = try JSONSerialization.jsonObject(with: data)
-        guard let array = value(at: listRule.item, in: json) as? [Any] else {
-            throw EngineError.jsonPathNotFound(path: listRule.item, sourceId: sourceId)
+        guard let array = value(at: rule.list.item, in: json) as? [Any] else {
+            throw EngineError.jsonPathNotFound(path: rule.list.item, sourceId: sourceId)
         }
         if array.isEmpty {
-            throw EngineError.parseNoItems(sourceId: sourceId, detail: "json array empty at \(listRule.item)")
+            throw EngineError.parseNoItems(sourceId: sourceId, detail: "json array empty at \(rule.list.item)")
         }
 
         var items: [TorrentItem] = []
@@ -139,11 +114,10 @@ enum ListParser {
                     guard let path = config.path else { return nil }
                     return stringValue(value(at: path, in: element))
                 },
-                listRule: listRule,
+                rule: rule,
                 baseURL: baseURL,
                 sourceId: sourceId,
-                sourceName: sourceName,
-                titlePrefix: titlePrefix
+                sourceName: sourceName
             ) {
                 items.append(item)
             }
@@ -155,15 +129,14 @@ enum ListParser {
 
     private static func buildItem(
         rawFields: (String, SourceRule.FieldConfig) throws -> String?,
-        listRule: SourceRule.ListConfig,
+        rule: SourceRule,
         baseURL: URL,
         sourceId: String,
-        sourceName: String,
-        titlePrefix: String?
+        sourceName: String
     ) throws -> TorrentItem? {
         var values: [String: String?] = [:]
 
-        for (field, config) in listRule.fields {
+        for (field, config) in rule.list.fields {
             let raw = try rawFields(field, config)
             let transforms = try DefaultTransformRegistry.shared.makeTransforms(from: config.transforms)
             let context = TransformContext(
@@ -180,14 +153,8 @@ enum ListParser {
             values[field] = final
         }
 
-        let rawTitle = values["title"] ?? nil
-        guard let rawTitle, !rawTitle.isEmpty else { return nil }
-        let title: String
-        if let prefix = titlePrefix?.trimmingCharacters(in: .whitespacesAndNewlines), !prefix.isEmpty {
-            title = "\(prefix) · \(rawTitle)"
-        } else {
-            title = rawTitle
-        }
+        let title = values["title"] ?? nil
+        guard let title, !title.isEmpty else { return nil }
 
         let seeders = values["seeders"].flatMap { Int($0 ?? "") }
         let leechers = values["leechers"].flatMap { Int($0 ?? "") }

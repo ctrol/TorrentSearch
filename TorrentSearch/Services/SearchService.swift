@@ -60,10 +60,9 @@ actor SearchService {
                 urlString: urlString,
                 headers: rule.search.headers,
                 allowedHosts: source.manifest.hosts,
-                sourceId: source.manifest.id,
-                handshake: rule.search.handshake
+                sourceId: source.manifest.id
             )
-            let cards = try ListParser.parse(
+            let items = try ListParser.parse(
                 data: response.data,
                 baseURL: response.url,
                 rule: rule,
@@ -71,18 +70,6 @@ actor SearchService {
                 sourceName: source.manifest.name,
                 encodingName: rule.search.encoding
             )
-            let items: [TorrentItem]
-            if let detail = rule.detail, detail.enabled == true, let detailList = detail.list {
-                items = await expandDetails(
-                    cards,
-                    detail: detail,
-                    detailList: detailList,
-                    rule: rule,
-                    source: source
-                )
-            } else {
-                items = cards
-            }
             return SourceSearchResult(
                 sourceId: source.manifest.id,
                 sourceName: source.manifest.name,
@@ -104,57 +91,5 @@ actor SearchService {
                 error: .sslError(detail: error.localizedDescription)
             )
         }
-    }
-
-    /// 按详情页规则展开搜索结果，分批并发避免触发站点限流；单个详情失败不影响其他结果
-    private func expandDetails(
-        _ cards: [TorrentItem],
-        detail: SourceRule.DetailConfig,
-        detailList: SourceRule.ListConfig,
-        rule: SourceRule,
-        source: InstalledSource
-    ) async -> [TorrentItem] {
-        let targetCards = Array(cards.filter { $0.detailUrl != nil }.prefix(max(1, detail.maxItems ?? 12)))
-        guard !targetCards.isEmpty else { return [] }
-
-        let batchSize = 4
-        var all: [TorrentItem] = []
-        for start in stride(from: 0, to: targetCards.count, by: batchSize) {
-            let batch = targetCards[start..<min(start + batchSize, targetCards.count)]
-            let parsed = await withTaskGroup(of: [TorrentItem].self) { group in
-                for card in batch {
-                    guard let detailURL = card.detailUrl else { continue }
-                    group.addTask {
-                        do {
-                            let response = try await self.client.get(
-                                urlString: detailURL,
-                                headers: rule.search.headers,
-                                allowedHosts: source.manifest.hosts,
-                                sourceId: source.manifest.id,
-                                handshake: rule.search.handshake
-                            )
-                            return try ListParser.parseList(
-                                data: response.data,
-                                baseURL: response.url,
-                                listRule: detailList,
-                                encodingName: detail.encoding ?? rule.search.encoding,
-                                sourceId: source.manifest.id,
-                                sourceName: source.manifest.name,
-                                titlePrefix: detail.titlePrefix == false ? nil : card.title
-                            )
-                        } catch {
-                            return []
-                        }
-                    }
-                }
-                var collected: [TorrentItem] = []
-                for await items in group {
-                    collected.append(contentsOf: items)
-                }
-                return collected
-            }
-            all.append(contentsOf: parsed)
-        }
-        return all
     }
 }

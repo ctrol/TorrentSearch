@@ -10,8 +10,6 @@ struct InstalledSource: Identifiable, Codable, Equatable, Hashable {
     var directoryName: String
     var installedAt: Date
     var updatedAt: Date
-    /// App 内置站源，随 App 分发，不可删除
-    var isBuiltin: Bool = false
 
     var displayName: String { manifest.name }
     var version: String { manifest.version }

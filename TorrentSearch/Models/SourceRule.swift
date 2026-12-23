@@ -13,14 +13,6 @@ struct SourceRule: Codable {
         let headers: [String: String]?
         let encoding: String?
         let pageStart: Int?
-        /// 可选：需要 Cookie 握手/反爬预请求时配置
-        let handshake: HandshakeConfig?
-    }
-
-    struct HandshakeConfig: Codable {
-        let method: String?
-        let url: String
-        let headers: [String: String]?
     }
 
     struct ListConfig: Codable {
@@ -38,14 +30,6 @@ struct SourceRule: Codable {
 
     struct DetailConfig: Codable {
         let enabled: Bool?
-        /// 详情页结果列表规则（与 list 同结构）
-        let list: ListConfig?
-        /// 详情页响应编码，缺省沿用 search.encoding
-        let encoding: String?
-        /// 最多展开多少个详情页，防止请求过多
-        let maxItems: Int?
-        /// 是否在详情条目标题前拼接搜索结果标题，默认 true
-        let titlePrefix: Bool?
     }
 }
 

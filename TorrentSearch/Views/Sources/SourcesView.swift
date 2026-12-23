@@ -25,7 +25,7 @@ struct SourcesView: View {
                             }
                             .onDelete(perform: delete)
                         } footer: {
-                            Text("内置源不可删除（可关闭），左滑可删除自行导入的源；同 id 的 ZIP 再次导入会覆盖更新。")
+                            Text("左滑可删除。同 id 的 ZIP 再次导入会覆盖更新。")
                                 .font(.caption)
                         }
                     }
@@ -80,18 +80,8 @@ struct SourcesView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(source.manifest.name)
-                            .font(.headline)
-                        if source.isBuiltin {
-                            Text("内置")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(AppTheme.accent)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(AppTheme.accent.opacity(0.12), in: Capsule())
-                        }
-                    }
+                    Text(source.manifest.name)
+                        .font(.headline)
                     Text("v\(source.version) · api \(source.api)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
