@@ -59,7 +59,17 @@ jobs:
 
       - name: Install XcodeGen
         run: |
-          brew install xcodegen
+          set -euo pipefail
+          # 直接下载官方预编译二进制，避免 Homebrew 在 Intel runner 上从源码编译
+          # 并触发 xcodeproj / xcode-project-format 的 SPM tools-version 冲突
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          mkdir -p "$RUNNER_TEMP/xcodegen"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          BIN=$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen | head -n 1)
+          test -n "$BIN"
+          chmod +x "$BIN"
+          sudo cp "$BIN" /usr/local/bin/xcodegen
           xcodegen --version
 
       - name: Generate Xcode project
@@ -72,6 +82,7 @@ jobs:
             -scheme "$SCHEME"
 
       - name: Build (unsigned, generic iOS)
+        id: build
         run: |
           set -euo pipefail
           mkdir -p build
@@ -88,7 +99,7 @@ jobs:
             build 2>&1 | tee build/xcodebuild.log
 
       - name: Show build errors
-        if: failure()
+        if: failure() && steps.build.outcome == 'failure'
         run: |
           echo "===== BUILD ERRORS ====="
           grep -nE "error:|fatal error:|CodeSign|PhaseScriptExecution|No such module|BUILD FAILED" build/xcodebuild.log | head -80 || true
@@ -96,7 +107,7 @@ jobs:
           tail -n 80 build/xcodebuild.log || true
 
       - name: Upload build log
-        if: failure()
+        if: failure() && steps.build.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: xcodebuild-log
