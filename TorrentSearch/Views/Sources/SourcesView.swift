@@ -52,14 +52,20 @@ struct SourcesView: View {
                 testSheet(source)
             }
         }
-        .fileImporter(
-            isPresented: $showImporter,
-            allowedContentTypes: [.item],
-            allowsMultipleSelection: false
-        ) { result in
-            handleImport(result)
+        .sheet(isPresented: $showImporter) {
+            ModuleDocumentPicker(
+                onPicked: { result in
+                    showImporter = false
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 150_000_000)
+                        handleImport(result.map { [$0] })
+                    }
+                },
+                onCancelled: {
+                    showImporter = false
+                }
+            )
         }
-        .fileDialogMessage("请选择站源模块 ZIP 包（含 manifest.json 与 rule.json）")
     }
 
     private var emptyState: some View {
