@@ -11,7 +11,7 @@ enum ListParser {
         sourceName: String,
         encodingName: String?
     ) throws -> [TorrentItem] {
-        let encoding = encodingName.flatMap { encoding(from: $0) } ?? .utf8
+        let encoding: String.Encoding = encodingName.flatMap { encoding(from: $0) } ?? String.Encoding.utf8
         guard let htmlOrText = String(data: data, encoding: encoding) else {
             throw EngineError.encodingFailed(encoding: encodingName ?? "utf-8")
         }
