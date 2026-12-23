@@ -5,6 +5,8 @@ import WebKit
 struct SourceLoginView: View {
     let source: InstalledSource
     let loginURL: URL
+    /// 握手完成后已持有的会话 Cookie（如 browser_verified），注入 WebView 跳过安全验证
+    var initialCookies: [HTTPCookie]
     var onSaved: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
@@ -25,6 +27,7 @@ struct SourceLoginView: View {
                 SourceLoginWebView(
                     url: loginURL,
                     hosts: source.manifest.hosts,
+                    initialCookies: initialCookies,
                     reloadToken: reloadToken,
                     onCookies: { collectedCookies = $0 }
                 )
@@ -62,6 +65,7 @@ struct SourceLoginView: View {
 private struct SourceLoginWebView: UIViewRepresentable {
     let url: URL
     let hosts: [String]
+    let initialCookies: [HTTPCookie]
     let reloadToken: Int
     let onCookies: ([HTTPCookie]) -> Void
 
@@ -75,6 +79,11 @@ private struct SourceLoginWebView: UIViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
+        // 注入握手 Cookie 后再加载，避免站点直接返回安全验证页
+        let store = config.websiteDataStore.httpCookieStore
+        for cookie in initialCookies {
+            store.setCookie(cookie)
+        }
         webView.load(URLRequest(url: url))
         return webView
     }

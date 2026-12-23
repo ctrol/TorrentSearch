@@ -13,6 +13,9 @@ struct SourcesView: View {
     @State private var isTesting = false
     @State private var loginTarget: InstalledSource?
     @State private var loginURL: URL?
+    @State private var loginCookies: [HTTPCookie] = []
+    @State private var isPreparingLogin = false
+    @State private var showOnline = false
 
     var body: some View {
         NavigationStack {
@@ -38,10 +41,19 @@ struct SourcesView: View {
             .navigationTitle("源管理")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showImporter = true
+                    Menu {
+                        Button {
+                            showImporter = true
+                        } label: {
+                            Label("导入 ZIP 模块", systemImage: "doc.zipper")
+                        }
+                        Button {
+                            showOnline = true
+                        } label: {
+                            Label("在线模块库", systemImage: "cloud")
+                        }
                     } label: {
-                        Label("导入", systemImage: "plus.circle.fill")
+                        Label("添加", systemImage: "plus.circle.fill")
                     }
                 }
             }
@@ -53,9 +65,15 @@ struct SourcesView: View {
             .sheet(item: $testingSource) { source in
                 testSheet(source)
             }
+            .sheet(isPresented: $showOnline) {
+                NavigationStack {
+                    OnlineModulesView()
+                }
+                .environmentObject(sourceStore)
+            }
             .sheet(item: $loginTarget) { source in
                 if let loginURL {
-                    SourceLoginView(source: source, loginURL: loginURL) {
+                    SourceLoginView(source: source, loginURL: loginURL, initialCookies: loginCookies) {
                         present("登录状态已保存", "Cookie 已存入本机 Keychain，可用于该源的搜索请求。")
                     }
                 }
@@ -140,12 +158,17 @@ struct SourcesView: View {
 
                 if let rule, rule.login?.required == true {
                     Button {
-                        openLogin(source, rule: rule)
+                        Task { await openLogin(source, rule: rule) }
                     } label: {
-                        Label("登录", systemImage: "person.crop.circle")
-                            .font(.caption.weight(.medium))
+                        if isPreparingLogin {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("登录", systemImage: "person.crop.circle")
+                                .font(.caption.weight(.medium))
+                        }
                     }
                     .buttonStyle(.bordered)
+                    .disabled(isPreparingLogin)
                 }
 
                 if let authType = rule?.auth?.type {
@@ -162,14 +185,22 @@ struct SourcesView: View {
         .padding(.vertical, 6)
     }
 
-    private func openLogin(_ source: InstalledSource, rule: SourceRule) {
+    private func openLogin(_ source: InstalledSource, rule: SourceRule) async {
         guard let urlString = AuthURLResolver.loginURL(for: rule, hosts: source.manifest.hosts),
               let url = URL(string: urlString) else {
             present("无法登录", "登录地址无效或不在模块 hosts 白名单内。")
             return
         }
-        loginURL = url
-        loginTarget = source
+        isPreparingLogin = true
+        defer { isPreparingLogin = false }
+        do {
+            // 先完成 PoW 握手，把 browser_verified 等 Cookie 注入 WebView，避免登录页被安全验证拦截
+            loginCookies = try await AuthHandshake.shared.prepareForLogin(rule: rule, source: source)
+            loginURL = url
+            loginTarget = source
+        } catch {
+            present("安全验证失败", "打开登录页前完成站点握手失败：\(error.localizedDescription)")
+        }
     }
 
     private func testSheet(_ source: InstalledSource) -> some View {

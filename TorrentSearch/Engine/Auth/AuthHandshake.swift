@@ -60,6 +60,17 @@ actor AuthHandshake {
         return response
     }
 
+    // MARK: - Login support
+
+    /// 打开登录 WebView 前调用：确保 PoW 握手已完成，并返回该源会话中已有的 Cookie，
+    /// 用于注入 WKWebView，避免登录页直接被站点安全验证拦截。
+    func prepareForLogin(rule: SourceRule, source: InstalledSource) async throws -> [HTTPCookie] {
+        if rule.auth?.type == "pow-rsw", !isHandshakeFresh(for: source.manifest.id) {
+            try await performHandshake(rule.auth!, rule: rule, source: source)
+        }
+        return sessions.cookies(for: source.manifest.id)
+    }
+
     // MARK: - Private
 
     private func send(

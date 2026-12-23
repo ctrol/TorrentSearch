@@ -32,8 +32,7 @@ enum AuthURLResolver {
         }
 
         guard components.scheme?.lowercased() == "https",
-              let rawHost = components.host,
-              let result = components.url?.absoluteString else {
+              let rawHost = components.host else {
             throw EngineError.authInvalid(reason: "地址必须是白名单域名下的 HTTPS 地址：\(raw)")
         }
         // IDN 域名：URLComponents.host 可能返回 Unicode，而 URL.host / manifest.hosts 为 punycode
@@ -41,7 +40,9 @@ enum AuthURLResolver {
         guard Set(allowedHosts.map { normalizedHost($0) }).contains(host) else {
             throw EngineError.authInvalid(reason: "地址必须是白名单域名下的 HTTPS 地址：\(raw)")
         }
-        return result
+        // 统一输出 punycode 主机名，保证 URL(string:) 与 WebView 加载不会因 Unicode 域名失败
+        components.host = host
+        return components.url?.absoluteString ?? components.string!
     }
 
     /// 将主机名统一规范化为 IDNA ASCII（punycode）小写形式
