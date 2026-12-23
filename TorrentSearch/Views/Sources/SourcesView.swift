@@ -43,13 +43,6 @@ struct SourcesView: View {
                     }
                 }
             }
-            .fileImporter(
-                isPresented: $showImporter,
-                allowedContentTypes: [UTType(filenameExtension: "zip") ?? .data, .data],
-                allowsMultipleSelection: false
-            ) { result in
-                handleImport(result)
-            }
             .alert(alertTitle, isPresented: $showAlert) {
                 Button("好", role: .cancel) {}
             } message: {
@@ -59,6 +52,14 @@ struct SourcesView: View {
                 testSheet(source)
             }
         }
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: false
+        ) { result in
+            handleImport(result)
+        }
+        .fileDialogMessage("请选择站源模块 ZIP 包（含 manifest.json 与 rule.json）")
     }
 
     private var emptyState: some View {

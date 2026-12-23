@@ -27,6 +27,22 @@ final class SourceModuleLoader {
     func importZIP(from zipURL: URL) throws -> (manifest: SourceManifest, directoryName: String) {
         try ensureSourcesRoot()
 
+        // 先校验 ZIP 文件头，避免误选其他文件产生晦涩的解压错误
+        do {
+            let handle = try FileHandle(forReadingFrom: zipURL)
+            defer { try? handle.close() }
+            let header = try handle.read(upToCount: 4)
+            let valid = header == Data([0x50, 0x4B, 0x03, 0x04])   // PK\x03\x04
+                || header == Data([0x50, 0x4B, 0x05, 0x06])       // 空 ZIP
+            guard valid else {
+                throw EngineError.zipInvalid(reason: "所选文件不是有效的 ZIP 包：\(zipURL.lastPathComponent)")
+            }
+        } catch let error as EngineError {
+            throw error
+        } catch {
+            throw EngineError.zipInvalid(reason: error.localizedDescription)
+        }
+
         let tempDir = fileManager.temporaryDirectory
             .appendingPathComponent("src-import-\(UUID().uuidString)", isDirectory: true)
         defer { try? fileManager.removeItem(at: tempDir) }
