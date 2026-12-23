@@ -60,6 +60,10 @@ struct SourceRule: Codable {
         let type: String // "html" | "json"
         let item: String
         let fields: [String: FieldConfig]
+        /// api=2 可选：从 HTML 内嵌 <script> 中按正则提取 JSON 片段（第 1 捕获组），再按 json 解析
+        let scriptPattern: String?
+        /// api=2 可选：用记录字段渲染详情 URL 模板，如 "https://host/{dir}/{id}"
+        let detailUrlTemplate: String?
     }
 
     struct FieldConfig: Codable {

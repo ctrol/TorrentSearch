@@ -36,6 +36,28 @@ enum ListParser {
             throw EngineError.encodingFailed(encoding: encodingName ?? "utf-8")
         }
 
+        // api=2 可选：从 HTML 内嵌脚本提取 JSON 片段（如 SPA 的 _obj.search={...}）
+        if let pattern = listRule.scriptPattern, !pattern.isEmpty {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
+                throw EngineError.invalidManifest(reason: "invalid scriptPattern: \(pattern)")
+            }
+            let range = NSRange(htmlOrText.startIndex..., in: htmlOrText)
+            guard let match = regex.firstMatch(in: htmlOrText, options: [], range: range),
+                  match.numberOfRanges > 1,
+                  let r = Range(match.range(at: 1), in: htmlOrText),
+                  let jsonData = String(htmlOrText[r]).data(using: .utf8) else {
+                throw EngineError.parseNoItems(sourceId: sourceId, detail: "scriptPattern matched no JSON: \(pattern)")
+            }
+            return try parseJSON(
+                jsonData,
+                baseURL: baseURL,
+                listRule: listRule,
+                sourceId: sourceId,
+                sourceName: sourceName,
+                titlePrefix: titlePrefix
+            )
+        }
+
         switch listRule.type.lowercased() {
         case "html":
             return try parseHTML(
@@ -125,7 +147,14 @@ enum ListParser {
         titlePrefix: String?
     ) throws -> [TorrentItem] {
         let json = try JSONSerialization.jsonObject(with: data)
-        guard let array = value(at: listRule.item, in: json) as? [Any] else {
+        let target = value(at: listRule.item, in: json)
+        // api=2 可选：列式对象（字段名 -> 并行数组）按索引 zip 成对象数组
+        let array: [Any]
+        if let dict = target as? [String: Any], let rows = columnarRows(dict) {
+            array = rows
+        } else if let direct = target as? [Any] {
+            array = direct
+        } else {
             throw EngineError.jsonPathNotFound(path: listRule.item, sourceId: sourceId)
         }
         if array.isEmpty {
@@ -189,6 +218,17 @@ enum ListParser {
             title = rawTitle
         }
 
+        // api=2 可选：用本条记录的字段渲染详情请求地址
+        if let template = listRule.detailUrlTemplate, !template.isEmpty {
+            var rendered = template
+            for (key, value) in values {
+                if let v = value, !v.isEmpty {
+                    rendered = rendered.replacingOccurrences(of: "{\(key)}", with: v)
+                }
+            }
+            values["detailUrl"] = rendered
+        }
+
         let seeders = values["seeders"].flatMap { Int($0 ?? "") }
         let leechers = values["leechers"].flatMap { Int($0 ?? "") }
 
@@ -202,6 +242,28 @@ enum ListParser {
             sourceId: sourceId,
             sourceName: sourceName
         )
+    }
+
+    /// 将列式对象 {"title": [...], "size": [...]} 按索引转换为对象数组
+    private static func columnarRows(_ dict: [String: Any]) -> [[String: Any]]? {
+        let arrays = dict.compactMap { $0.value as? [Any] }
+        guard !arrays.isEmpty else { return nil }
+        let count = arrays.map(\.count).max() ?? 0
+        guard count > 0 else { return nil }
+        var rows: [[String: Any]] = []
+        rows.reserveCapacity(count)
+        for index in 0..<count {
+            var row: [String: Any] = [:]
+            for (key, value) in dict {
+                if let arr = value as? [Any], index < arr.count {
+                    row[key] = arr[index]
+                } else {
+                    row[key] = value
+                }
+            }
+            rows.append(row)
+        }
+        return rows
     }
 
     // MARK: - JSON path (dot notation, simple)
