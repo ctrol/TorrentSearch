@@ -11,8 +11,8 @@ enum ListParser {
         sourceName: String,
         encodingName: String?
     ) throws -> [TorrentItem] {
-        let encoding: String.Encoding = encodingName.flatMap { encoding(from: $0) } ?? String.Encoding.utf8
-        guard let htmlOrText = String(data: data, encoding: encoding) else {
+        let responseEncoding: String.Encoding = encodingName.flatMap { encodingFromName($0) } ?? .utf8
+        guard let htmlOrText = String(data: data, encoding: responseEncoding) else {
             throw EngineError.encodingFailed(encoding: encodingName ?? "utf-8")
         }
 
@@ -198,7 +198,7 @@ enum ListParser {
         return String(describing: any)
     }
 
-    private static func encoding(from name: String) -> String.Encoding? {
+    private static func encodingFromName(_ name: String) -> String.Encoding? {
         switch name.lowercased() {
         case "utf-8", "utf8": return .utf8
         case "gbk", "gb2312": return .init(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
