@@ -10,6 +10,8 @@ struct SourceRule: Codable {
     let auth: AuthConfig?
     /// api=2 可选：站点登录声明
     let login: LoginConfig?
+    /// 可选：首页推荐声明（最新/热门影视，含海报）
+    let home: HomeConfig?
 
     struct SearchConfig: Codable {
         let method: String?
@@ -83,6 +85,40 @@ struct SourceRule: Codable {
         let maxItems: Int?
         /// 是否在详情条目标题前拼接搜索结果标题，默认 true
         let titlePrefix: Bool?
+    }
+
+    /// 首页推荐配置：抓取站点首页（或指定页），按栏目解析出影视列表与海报
+    struct HomeConfig: Codable {
+        let enabled: Bool?
+        /// 首页地址，绝对 URL 或相对 search.url 站点的路径，缺省 "/"
+        let url: String?
+        let encoding: String?
+        /// 栏目数上限，默认 6
+        let maxSections: Int?
+        let sections: [HomeSectionConfig]
+    }
+
+    struct HomeSectionConfig: Codable {
+        /// 栏目标题（静态），titlePath 与 title 至少提供一个
+        let title: String?
+        /// 从栏目对象中取栏目标题的字段路径（如 "ht"）
+        let titlePath: String?
+        /// 当前仅支持 "json"（可配合 scriptPattern 提取内嵌 JSON）
+        let type: String
+        /// 从 HTML 内嵌脚本提取 JSON 的正则（第 1 捕获组）
+        let scriptPattern: String?
+        /// 从提取的 JSON 根定位「栏目数组」的点路径，缺省为根本身
+        let item: String?
+        /// 栏目对象内到列式数据的点路径，缺省为栏目对象本身
+        let rowItem: String?
+        /// 行字段定义（title 必需；note/score/dir/hid 等自由命名）
+        let fields: [String: FieldConfig]
+        /// 海报地址模板，用行字段渲染，如 "https://img.example.com/img/{dir}/{hid}/256"
+        let posterTemplate: String?
+        /// 影片页地址模板（当前版本用于展示，不自动抓取）
+        let detailUrlTemplate: String?
+        /// 每个栏目最多展示多少条，默认 12
+        let maxItems: Int?
     }
 }
 

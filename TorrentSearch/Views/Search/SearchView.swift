@@ -3,6 +3,7 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject private var sourceStore: SourceStore
     @EnvironmentObject private var settingsStore: SettingsStore
+    @EnvironmentObject private var router: AppRouter
 
     @State private var query = ""
     @State private var items: [TorrentItem] = []
@@ -42,6 +43,16 @@ struct SearchView: View {
             }
             .sheet(isPresented: $showErrors) {
                 errorsSheet
+            }
+            .onChange(of: router.searchRequest) { request in
+                guard let request else { return }
+                let trimmed = request.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    query = trimmed
+                    startSearch()
+                }
+                // 消费请求，避免重复触发
+                router.searchRequest = nil
             }
         }
     }

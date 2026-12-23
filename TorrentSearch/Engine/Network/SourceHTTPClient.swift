@@ -90,6 +90,93 @@ actor SourceHTTPClient {
         sourceId: String,
         useSession: Bool
     ) async throws -> Response {
+        // 镜像站故障转移：hosts 声明多个域名时，连接级失败（超时/DNS/拒绝连接）自动切换下一个
+        let candidates = mirrorCandidates(urlString, allowedHosts: allowedHosts)
+        var lastURLError: URLError?
+        for (index, candidate) in candidates.enumerated() {
+            do {
+                return try await performOnce(
+                    method: method,
+                    urlString: candidate,
+                    headers: headers,
+                    body: body,
+                    contentType: contentType,
+                    allowedHosts: allowedHosts,
+                    sourceId: sourceId,
+                    useSession: useSession,
+                    timeoutRetry: index == 0
+                )
+            } catch let error as EngineError {
+                // HTTP 状态、白名单等业务错误不转移镜像
+                throw error
+            } catch let urlError as URLError {
+                lastURLError = urlError
+                if index < candidates.count - 1 && Self.isMirrorFailoverEligible(urlError) {
+                    continue
+                }
+                throw Self.mapURLError(urlError, url: candidate)
+            } catch {
+                throw EngineError.sslError(detail: error.localizedDescription)
+            }
+        }
+        if let lastURLError {
+            throw Self.mapURLError(lastURLError, url: urlString)
+        }
+        throw EngineError.networkUnavailable
+    }
+
+    private static func isMirrorFailoverEligible(_ error: URLError) -> Bool {
+        switch error.code {
+        case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func mapURLError(_ error: URLError, url: String) -> EngineError {
+        switch error.code {
+        case .timedOut:
+            return .timeout(url: url, seconds: 30)
+        case .notConnectedToInternet, .networkConnectionLost:
+            return .networkUnavailable
+        default:
+            return .sslError(detail: error.localizedDescription)
+        }
+    }
+
+    /// 生成镜像候选地址：原地址优先，其后按 hosts 顺序替换主机名（去重）
+    private func mirrorCandidates(_ urlString: String, allowedHosts: [String]) -> [String] {
+        guard allowedHosts.count > 1,
+              let comps = URLComponents(string: urlString),
+              let host = comps.host else { return [urlString] }
+        let current = AuthURLResolver.normalizedHost(host)
+        var out = [urlString]
+        for raw in allowedHosts {
+            let normalized = AuthURLResolver.normalizedHost(raw)
+            if normalized != current && !out.contains(where: {
+                guard let c = URLComponents(string: $0), let h = c.host else { return false }
+                return AuthURLResolver.normalizedHost(h) == normalized
+            }) {
+                var variant = comps
+                variant.host = raw
+                if let s = variant.string { out.append(s) }
+            }
+        }
+        return out
+    }
+
+    private func performOnce(
+        method: String,
+        urlString: String,
+        headers: [String: String]?,
+        body: String?,
+        contentType: String?,
+        allowedHosts: [String],
+        sourceId: String,
+        useSession: Bool,
+        timeoutRetry: Bool
+    ) async throws -> Response {
         guard let url = URL(string: urlString) else {
             throw EngineError.invalidURL(urlString)
         }
@@ -157,15 +244,8 @@ actor SourceHTTPClient {
             } catch let error as EngineError {
                 throw error
             } catch let urlError as URLError {
-                if urlError.code == .timedOut && attempt == 0 { continue }
-                switch urlError.code {
-                case .timedOut:
-                    throw EngineError.timeout(url: urlString, seconds: 30)
-                case .notConnectedToInternet, .networkConnectionLost:
-                    throw EngineError.networkUnavailable
-                default:
-                    throw EngineError.sslError(detail: urlError.localizedDescription)
-                }
+                if urlError.code == .timedOut && timeoutRetry && attempt == 0 { continue }
+                throw urlError
             } catch {
                 throw EngineError.sslError(detail: error.localizedDescription)
             }

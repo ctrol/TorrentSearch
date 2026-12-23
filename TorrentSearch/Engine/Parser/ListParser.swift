@@ -82,6 +82,47 @@ enum ListParser {
         }
     }
 
+    /// 解码响应文本（按声明编码，缺省 utf-8），供其他解析器复用
+    static func decode(_ data: Data, encodingName: String?) throws -> String {
+        let enc: String.Encoding = encodingName.flatMap { encodingFromName($0) } ?? .utf8
+        guard let text = String(data: data, encoding: enc) else {
+            throw EngineError.encodingFailed(encoding: encodingName ?? "utf-8")
+        }
+        return text
+    }
+
+    /// 对一组字段声明执行取值 + transforms，返回渲染后的字段值；供 HomeParser 复用
+    static func renderFields(
+        _ fields: [String: SourceRule.FieldConfig],
+        rawValueAt: (String) -> Any?,
+        baseURL: URL,
+        sourceId: String
+    ) -> [String: String?] {
+        var values: [String: String?] = [:]
+        for (field, config) in fields {
+            let raw = rawValueAt(config.path ?? field)
+            guard raw != nil else { values[field] = nil; continue }
+            do {
+                let transforms = try DefaultTransformRegistry.shared.makeTransforms(from: config.transforms)
+                let context = TransformContext(
+                    sourceId: sourceId,
+                    field: field,
+                    baseURL: baseURL,
+                    originalValue: raw
+                )
+                let final = try TransformPipeline.run(
+                    transforms: transforms,
+                    initialValue: raw,
+                    context: context
+                )
+                values[field] = final
+            } catch {
+                values[field] = nil
+            }
+        }
+        return values
+    }
+
     // MARK: - HTML
 
     private static func parseHTML(
@@ -245,7 +286,7 @@ enum ListParser {
     }
 
     /// 将列式对象 {"title": [...], "size": [...]} 按索引转换为对象数组
-    private static func columnarRows(_ dict: [String: Any]) -> [[String: Any]]? {
+    static func columnarRows(_ dict: [String: Any]) -> [[String: Any]]? {
         let arrays = dict.compactMap { $0.value as? [Any] }
         guard !arrays.isEmpty else { return nil }
         let count = arrays.map(\.count).max() ?? 0
@@ -268,7 +309,7 @@ enum ListParser {
 
     // MARK: - JSON path (dot notation, simple)
 
-    private static func value(at path: String, in root: Any) -> Any? {
+    static func value(at path: String, in root: Any) -> Any? {
         if path.isEmpty { return root }
         let parts = path.split(separator: ".").map(String.init)
         var current: Any? = root
@@ -285,7 +326,7 @@ enum ListParser {
         return current
     }
 
-    private static func stringValue(_ any: Any?) -> String? {
+    static func stringValue(_ any: Any?) -> String? {
         guard let any else { return nil }
         if let s = any as? String { return s }
         if let n = any as? NSNumber { return n.stringValue }
@@ -293,7 +334,7 @@ enum ListParser {
         return String(describing: any)
     }
 
-    private static func encodingFromName(_ name: String) -> String.Encoding? {
+    static func encodingFromName(_ name: String) -> String.Encoding? {
         switch name.lowercased() {
         case "utf-8", "utf8": return .utf8
         case "gbk", "gb2312": return .init(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
