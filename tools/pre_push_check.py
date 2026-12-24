@@ -76,6 +76,14 @@ def check_bug_patterns():
                 if re.search(pat, line):
                     warn_items.append(f"{rel}:{i} {label}")
     check("bug 扫描: try!/as! 强制解包", not fail_items, "; ".join(fail_items[:8]))
+    # NSJSONSerialization 对顶层 String/Number 抛 ObjC 异常，try? 无法捕获，必须避免
+    json_risks = []
+    for f in swift_files():
+        text = f.read_text(errors="replace")
+        if "JSONSerialization.data(withJSONObject" in text and ".fragmentsAllowed" not in text:
+            json_risks.append(str(f.relative_to(REPO)))
+    check("bug 扫描: NSJSONSerialization 顶层类型异常", not json_risks,
+          "; ".join(json_risks[:8]))
     check("bug 扫描: TODO/print 残留（警告级）", True,
           "WARN: " + "; ".join(warn_items[:8]) if warn_items else "无")
 
@@ -261,6 +269,9 @@ def check_function_consistency():
         ("browserMode: 海报会话加载",
             "SessionPosterLoader.image" in (SRC / "Views/Home/HomeView.swift").read_text()),
         ("browserMode: 海报回退字段", "posterFallback" in (SRC / "Engine/Parser/HomeParser.swift").read_text()),
+        ("browserMode: JS 字面量安全编码",
+            "private func jsLiteral<T: Encodable>" in (SRC / "Engine/Network/BrowserSession.swift").read_text()
+            and "JSONEncoder().encode" in (SRC / "Engine/Network/BrowserSession.swift").read_text()),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)

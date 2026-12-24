@@ -209,8 +209,10 @@ private final class BrowserEngine {
         return BrowserSession.Response(data: data, url: finalURL, statusCode: status, headers: respHeaders)
     }
 
-    private func jsLiteral(_ value: Any) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: value, options: []),
+    /// 生成安全的 JS 字面量：使用 JSONEncoder 支持顶层 String / Dictionary，
+    /// 避免 NSJSONSerialization 对顶层字符串抛出 ObjC 异常（try? 无法捕获）导致崩溃
+    private func jsLiteral<T: Encodable>(_ value: T) -> String {
+        guard let data = try? JSONEncoder().encode(value),
               let str = String(data: data, encoding: .utf8) else { return "null" }
         return str
     }

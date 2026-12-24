@@ -1,3 +1,11 @@
+## 1.4.5
+
+- 修复：启动即崩溃（`NSJSONSerialization dataWithJSONObject: Invalid top-level type in JSON write`）
+  - 根因：常驻 WebView 会话层在拼接 JS 参数时，把顶层 Swift String 交给 `NSJSONSerialization`，
+    抛出 Objective-C 异常（Swift `try?` 无法捕获），首页首次通过浏览器会话请求即触发崩溃
+  - 现改用 `JSONEncoder` 泛型编码生成 JS 字面量，支持顶层 String / Dictionary，且不会抛 ObjC 异常
+  - 推送前检查新增对应阻断规则，防止回归
+
 ## 1.4.4
 
 - 架构升级：新增 `browserMode` 常驻 WebView 浏览器会话层（App 1.4.4+）
