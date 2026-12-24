@@ -125,6 +125,36 @@ actor SourceHTTPClient {
         throw EngineError.networkUnavailable
     }
 
+    private static let defaultUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+
+    /// 判定响应是否为 Cloudflare 挑战页（用于 403 回退决策）
+    private static func looksLikeChallenge(data: Data, headers: [String: String]) -> Bool {
+        let lowered = headers.reduce(into: [:]) { acc, pair in
+            acc[pair.key.lowercased()] = pair.value
+        }
+        if let mitigated = lowered["cf-mitigated"] {
+            return mitigated.lowercased().contains("challenge")
+        }
+        return looksLikeChallengeHTML(String(data: data, encoding: .utf8) ?? "")
+    }
+
+    static func looksLikeChallengeHTML(_ html: String) -> Bool {
+        guard !html.isEmpty else { return false }
+        let lower = html.lowercased()
+        let markers = ["challenge-platform", "cf-chl", "cf_chl", "just a moment", "请稍候", "/cdn-cgi/challenge"]
+        return markers.contains { lower.contains($0) }
+    }
+
+    private static func webFetchFallback(
+        url: URL,
+        sourceId: String,
+        sessions: SourceSessionStore
+    ) async throws -> WebViewFetchResult {
+        let cookies = await sessions.cookies(for: sourceId)
+        let ua = await sessions.userAgent(for: sourceId)
+        return try await WebViewFetchQueue.shared.fetch(url: url, cookies: cookies, userAgent: ua)
+    }
+
     private static func isMirrorFailoverEligible(_ error: URLError) -> Bool {
         switch error.code {
         case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed:
@@ -200,8 +230,10 @@ actor SourceHTTPClient {
             }
         }
         if request.value(forHTTPHeaderField: "User-Agent") == nil {
+            // api=2：优先使用登录 WebView 的真实 UA（cf_clearance 绑定 UA，必须一致）
+            let ua = useSession ? await sessions.userAgent(for: sourceId) : nil
             request.setValue(
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+                ua ?? Self.defaultUserAgent,
                 forHTTPHeaderField: "User-Agent"
             )
         }
@@ -238,6 +270,24 @@ actor SourceHTTPClient {
                     await sessions.mergeCookies(cookies, for: sourceId)
                 }
                 guard (200...299).contains(http.statusCode) else {
+                    // api=2 会话请求被 Cloudflare 挑战拦截（403）：回退到离屏 WKWebView 抓取，
+                    // 真浏览器引擎自动执行挑战 JS，并回收 Cookie 与真实 UA
+                    if useSession, http.statusCode == 403,
+                       Self.looksLikeChallenge(data: data, headers: fields) {
+                        if let fetched = try? await Self.webFetchFallback(
+                            url: http.url ?? url,
+                            sourceId: sourceId,
+                            sessions: sessions
+                        ) {
+                            await sessions.mergeCookies(fetched.cookies, for: sourceId)
+                            if let ua = fetched.userAgent, !ua.isEmpty {
+                                await sessions.setUserAgent(ua, for: sourceId)
+                            }
+                            if !Self.looksLikeChallengeHTML(String(data: fetched.data, encoding: .utf8) ?? "") {
+                                return Response(data: fetched.data, url: fetched.url, statusCode: 200, headers: [:])
+                            }
+                        }
+                    }
                     throw EngineError.httpStatus(code: http.statusCode, url: urlString)
                 }
                 return Response(data: data, url: http.url ?? url, statusCode: http.statusCode, headers: fields)

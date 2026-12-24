@@ -19,6 +19,7 @@ enum EngineError: LocalizedError {
     case timeout(url: String, seconds: TimeInterval)
     case httpStatus(code: Int, url: String)
     case sslError(detail: String)
+    case webFetchFailed(reason: String)
 
     // 解析
     case parseNoItems(sourceId: String, detail: String)

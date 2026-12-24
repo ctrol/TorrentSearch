@@ -1,3 +1,13 @@
+## 1.4.2
+
+- 修复：Cloudflare 站点（SeedHub 等）保存登录后仍 HTTP 403
+  - 根因一：`cf_clearance` 绑定 User-Agent——登录 WebView 的真实 UA 与请求硬编码 UA 不一致。
+    现在登录时捕获真实 UA 并随会话持久化，api=2 请求统一复用
+  - 根因二：部分挑战策略校验 TLS 指纹，URLSession 无法通过。新增 403 挑战回退：
+    检测到 `cf-mitigated: challenge`/挑战页特征时，自动用离屏 WKWebView（真浏览器引擎）
+    加载页面并回收 Cookie 与 UA，挑战自动通过
+- 登录页文案：明确「无需账号也可通过 Cloudflare 验证」场景
+
 ## 1.4.1
 
 - 修复：首页 toast 提示不会自动消失、无法关闭 → 现在显示 6 秒后自动消失，点按可立即关闭

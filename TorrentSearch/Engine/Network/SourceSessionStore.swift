@@ -5,9 +5,29 @@ actor SourceSessionStore {
     static let shared = SourceSessionStore()
 
     private var memory: [String: [HTTPCookie]] = [:]
+    private var memoryUA: [String: String] = [:]
     private let keyPrefix = "source_cookies_"
+    private let uaPrefix = "source_ua_"
 
     private init() {}
+
+    /// 登录 WebView 使用的真实 User-Agent：cf_clearance 绑定 UA，后续请求必须一致
+    func userAgent(for sourceId: String) -> String? {
+        if let ua = memoryUA[sourceId] { return ua }
+        guard let data = KeychainStore.load(for: uaPrefix + sourceId),
+              let ua = String(data: data, encoding: .utf8), !ua.isEmpty else { return nil }
+        memoryUA[sourceId] = ua
+        return ua
+    }
+
+    func setUserAgent(_ ua: String?, for sourceId: String) {
+        memoryUA[sourceId] = ua
+        if let ua, let data = ua.data(using: .utf8) {
+            try? KeychainStore.save(data, for: uaPrefix + sourceId)
+        } else {
+            KeychainStore.remove(for: uaPrefix + sourceId)
+        }
+    }
 
     func cookies(for sourceId: String) -> [HTTPCookie] {
         if let cached = memory[sourceId] { return cached }
@@ -48,7 +68,9 @@ actor SourceSessionStore {
 
     func clear(sourceId: String) {
         memory[sourceId] = []
+        memoryUA[sourceId] = nil
         KeychainStore.remove(for: keyPrefix + sourceId)
+        KeychainStore.remove(for: uaPrefix + sourceId)
     }
 
     func cookieHeader(for url: URL, sourceId: String) -> String? {

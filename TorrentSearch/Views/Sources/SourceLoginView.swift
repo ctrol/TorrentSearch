@@ -11,8 +11,9 @@ struct SourceLoginView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var collectedCookies: [HTTPCookie] = []
+    @State private var collectedUserAgent: String?
     @State private var reloadToken = 0
-    @State private var message = "在页面中完成登录，然后点击「保存登录状态」。账号凭据不会离开本机。"
+    @State private var message = "在页面中完成验证/登录，然后点击「保存登录状态」。账号凭据不会离开本机。"
 
     var body: some View {
         NavigationStack {
@@ -29,7 +30,8 @@ struct SourceLoginView: View {
                     hosts: source.manifest.hosts,
                     initialCookies: initialCookies,
                     reloadToken: reloadToken,
-                    onCookies: { collectedCookies = $0 }
+                    onCookies: { collectedCookies = $0 },
+                    onUserAgent: { collectedUserAgent = $0 }
                 )
                 .id(source.manifest.id)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -42,6 +44,10 @@ struct SourceLoginView: View {
                             await SourceSessionStore.shared.mergeCookies(
                                 collectedCookies, for: source.manifest.id
                             )
+                            if let ua = collectedUserAgent {
+                                // cf_clearance 绑定 UA：请求必须使用同一 User-Agent
+                                await SourceSessionStore.shared.setUserAgent(ua, for: source.manifest.id)
+                            }
                             onSaved?()
                             dismiss()
                         }
@@ -68,9 +74,10 @@ private struct SourceLoginWebView: UIViewRepresentable {
     let initialCookies: [HTTPCookie]
     let reloadToken: Int
     let onCookies: ([HTTPCookie]) -> Void
+    let onUserAgent: (String) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(hosts: hosts, onCookies: onCookies)
+        Coordinator(hosts: hosts, onCookies: onCookies, onUserAgent: onUserAgent)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -100,10 +107,12 @@ private struct SourceLoginWebView: UIViewRepresentable {
         var lastReloadToken = 0
         private let hosts: [String]
         private let onCookies: ([HTTPCookie]) -> Void
+        private let onUserAgent: (String) -> Void
 
-        init(hosts: [String], onCookies: @escaping ([HTTPCookie]) -> Void) {
+        init(hosts: [String], onCookies: @escaping ([HTTPCookie]) -> Void, onUserAgent: @escaping (String) -> Void) {
             self.hosts = hosts.map { AuthURLResolver.normalizedHost($0) }
             self.onCookies = onCookies
+            self.onUserAgent = onUserAgent
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -115,6 +124,12 @@ private struct SourceLoginWebView: UIViewRepresentable {
                     return self.hosts.contains(domain) || self.hosts.contains { $0.hasSuffix("." + domain) }
                 }.sorted { "\($0.domain)\($0.name)" < "\($1.domain)\($1.name)" }
                 self.onCookies(matched)
+            }
+            // 记录 WebView 真实 UA：cf_clearance 与 UA 绑定，后续请求必须复用
+            webView.evaluateJavaScript("navigator.userAgent") { [weak self] result, _ in
+                if let ua = result as? String, !ua.isEmpty {
+                    self?.onUserAgent(ua)
+                }
             }
         }
     }

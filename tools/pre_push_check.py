@@ -231,6 +231,16 @@ def check_function_consistency():
         ("首页取消感知（切页不弹错）",
             "Task.isCancelled" in (SRC / "Views/Home/HomeView.swift").read_text()
             and "Task.isCancelled" in (SRC / "Services/HomeService.swift").read_text()),
+        ("CF 回退: WebViewFetcher 存在",
+            "WebViewFetchQueue" in (SRC / "Engine/Network/WebViewFetcher.swift").read_text()),
+        ("CF 回退: 403 挑战检测与回退",
+            "looksLikeChallenge" in (SRC / "Engine/Network/SourceHTTPClient.swift").read_text()
+            and "webFetchFallback" in (SRC / "Engine/Network/SourceHTTPClient.swift").read_text()),
+        ("CF 回退: 会话 UA 存储",
+            "userAgent(for" in (SRC / "Engine/Network/SourceSessionStore.swift").read_text()
+            and "setUserAgent" in (SRC / "Engine/Network/SourceSessionStore.swift").read_text()),
+        ("CF 回退: 登录捕获真实 UA",
+            "navigator.userAgent" in (SRC / "Views/Sources/SourceLoginView.swift").read_text()),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)
