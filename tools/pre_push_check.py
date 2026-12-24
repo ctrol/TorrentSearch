@@ -247,6 +247,9 @@ def check_function_consistency():
             "navigator.userAgent" in (SRC / "Views/Sources/SourceLoginView.swift").read_text()),
         ("EngineError switch 全覆盖",
             all("case ." + c in eng_src for c in eng_cases)),
+        ("WebView 加载器存活注册表",
+            "static var active" in (SRC / "Engine/Network/WebViewFetcher.swift").read_text()
+            and "Self.active.removeValue" in (SRC / "Engine/Network/WebViewFetcher.swift").read_text()),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)

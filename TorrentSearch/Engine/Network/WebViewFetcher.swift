@@ -37,10 +37,15 @@ private final class WebViewPageLoader: NSObject, WKNavigationDelegate {
     private var targetURL: URL?
     private var finished = false
 
+    /// 存活中的 loader 注册表：WKWebView 对 navigationDelegate 是弱引用，
+    /// 若无强引用，loader 会在 start() 返回后立即释放，导致 continuation 永不恢复（请求永久挂起）
+    private static var active: [ObjectIdentifier: WebViewPageLoader] = [:]
+
     static func load(url: URL, cookies: [HTTPCookie], userAgent: String?) async throws -> WebViewFetchResult {
         try await withCheckedThrowingContinuation { continuation in
             Task { @MainActor in
                 let loader = WebViewPageLoader()
+                Self.active[ObjectIdentifier(loader)] = loader
                 loader.start(url: url, cookies: cookies, userAgent: userAgent, continuation: continuation)
             }
         }
@@ -81,6 +86,7 @@ private final class WebViewPageLoader: NSObject, WKNavigationDelegate {
         webView?.stopLoading()
         webView?.navigationDelegate = nil
         webView = nil
+        Self.active.removeValue(forKey: ObjectIdentifier(self))
         continuation?.resume(with: result)
         continuation = nil
     }

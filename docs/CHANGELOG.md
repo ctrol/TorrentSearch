@@ -1,3 +1,9 @@
+## 1.4.3
+
+- 修复：首页/源测试无限转圈——WebView 回退的页面加载器在 start() 返回后被提前释放
+  （WKWebView 对 delegate 弱引用），continuation 永不恢复导致请求链路永久挂起。
+  现用静态注册表保证加载器存活至完成，finish 时移除
+
 ## 1.4.2
 
 - 修复：Cloudflare 站点（SeedHub 等）保存登录后仍 HTTP 403
