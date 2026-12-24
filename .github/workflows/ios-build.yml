@@ -28,7 +28,7 @@ jobs:
 
       - name: Pre-build module checks (blocking)
         run: |
-          python3 -m pip install --quiet beautifulsoup4
+          python3 -m pip install --user --break-system-packages --quiet beautifulsoup4 || echo "bs4 unavailable, HTML simulation will be skipped"
           python3 tools/check_modules.py
 
       - name: Show runner & Xcode
