@@ -308,10 +308,16 @@ enum HomeParser {
     ) -> HomeItem? {
         guard let title = values["title"] ?? nil, !title.isEmpty else { return nil }
 
+        // data-src 缺失或为空时，用 posterFallback（如 img src）补齐海报字段
+        var effectiveValues = values
+        if (values["poster"] ?? nil)?.isEmpty ?? true {
+            effectiveValues["poster"] = values["posterFallback"] ?? nil
+        }
+
         func render(_ template: String?) -> URL? {
             guard let template, !template.isEmpty else { return nil }
             var rendered = template
-            for (key, value) in values {
+            for (key, value) in effectiveValues {
                 if let v = value, !v.isEmpty {
                     rendered = rendered.replacingOccurrences(of: "{\(key)}", with: v)
                 }
@@ -320,8 +326,7 @@ enum HomeParser {
         }
 
         let identifier = values["hid"] ?? values["link"] ?? nil
-        // 海报/详情地址：优先模板渲染；未声明模板时回退到字段（data-src 为空时回退 src）
-        let posterValue = (values["poster"] ?? nil) ?? (values["posterFallback"] ?? nil)
+        let posterValue = effectiveValues["poster"] ?? nil
         let posterURL = render(section.posterTemplate)
             ?? posterValue.flatMap { $0.isEmpty ? nil : URL(string: $0) }
         let detailURL = render(section.detailUrlTemplate)

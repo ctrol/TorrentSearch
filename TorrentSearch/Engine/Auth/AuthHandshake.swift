@@ -105,7 +105,7 @@ actor AuthHandshake {
                 headers: browser.headers
             )
         }
-        try await client.sessionRequest(
+        return try await client.sessionRequest(
             method: method,
             urlString: urlString,
             headers: headers,
