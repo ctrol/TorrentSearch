@@ -18,7 +18,9 @@ actor HomeService {
         rules: [String: SourceRule]
     ) async -> HomeFetchResult {
         var diagnostics: [String] = []
-        let collected = await withTaskGroup(of: (String, [HomeSectionGroup]?).self) { group in
+        let collected = await withTaskGroup(
+            of: (String, Result<[HomeSectionGroup], Error>).self
+        ) { group in
             for source in sources {
                 guard let rule = rules[source.manifest.id],
                       let home = rule.home,
