@@ -280,9 +280,9 @@ def check_function_consistency():
         ("browserMode: JS 字面量安全编码",
             "private func jsLiteral<T: Encodable>" in (SRC / "Engine/Network/BrowserSession.swift").read_text()
             and "JSONEncoder().encode" in (SRC / "Engine/Network/BrowserSession.swift").read_text()),
-        ("browserMode: 异步 JS 使用 callAsyncJavaScript(.client) 与轮询兜底",
+        ("browserMode: 异步 JS 使用 callAsyncJavaScript(.defaultClient) 与轮询兜底",
             "callAsyncJavaScript(" in (SRC / "Engine/Network/BrowserSession.swift").read_text()
-            and "in: .client" in (SRC / "Engine/Network/BrowserSession.swift").read_text()
+            and "in: .defaultClient" in (SRC / "Engine/Network/BrowserSession.swift").read_text()
             and "window.\\(slot)" in (SRC / "Engine/Network/BrowserSession.swift").read_text()),
     ]
     for name, ok in checks:

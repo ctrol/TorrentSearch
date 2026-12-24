@@ -210,7 +210,7 @@ private final class BrowserEngine {
                 asyncBody,
                 arguments: [:],
                 in: nil,
-                in: .client
+                in: .defaultClient
             )
             raw = result as? String
         } catch {
