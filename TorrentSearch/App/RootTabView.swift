@@ -3,6 +3,8 @@ import SwiftUI
 struct RootTabView: View {
     @EnvironmentObject private var sourceStore: SourceStore
     @EnvironmentObject private var router: AppRouter
+    /// 搜索执行统一走 App 级模型：无论搜索页是否已挂载，调用都立即生效
+    @ObservedObject private var searchModel = SearchModel.shared
     @State private var selection = 0
     @State private var alertTitle = ""
     @State private var alertMessage = ""
@@ -33,7 +35,14 @@ struct RootTabView: View {
         }
         .tint(.accentColor)
         .onChange(of: router.searchRequest) { request in
-            if request != nil { selection = 1 }
+            guard let request else { return }
+            selection = 1
+            let q = request.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !q.isEmpty {
+                searchModel.start(q)
+            }
+            // 消费请求，避免重复触发
+            router.searchRequest = nil
         }
         .onOpenURL { url in
             handleIncomingFile(url)

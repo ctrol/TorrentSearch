@@ -4,78 +4,14 @@ import UIKit
 struct SearchView: View {
     @EnvironmentObject private var sourceStore: SourceStore
     @EnvironmentObject private var settingsStore: SettingsStore
-    @EnvironmentObject private var router: AppRouter
 
-    /// 结果排序方式
-    enum ResultSort: String, CaseIterable, Identifiable {
-        case relevance = "默认排序"
-        case seedersDesc = "做种最多优先"
-        case leechersDesc = "下载最多优先"
-        case sizeDesc = "体积最大优先"
-        var id: String { rawValue }
-    }
+    /// 搜索状态与执行统一放在 App 级 SearchModel，视图只负责渲染与交互；
+    /// 是否有新的路由请求由 RootTabView 处理，本视图不做任何监听消费
+    @ObservedObject private var model = SearchModel.shared
 
-    @State private var query = ""
-    @State private var items: [TorrentItem] = []
-    @State private var sourceErrors: [SourceSearchResult] = []
-    @State private var isSearching = false
-    @State private var statusMessage: String?
     @State private var toast: String?
     @State private var showHistory = false
     @State private var showErrors = false
-    @State private var searchTask: Task<Void, Never>?
-    @State private var sortOrder: ResultSort = .relevance
-    /// nil = 不限
-    @State private var languageFilter: String? = nil
-    @State private var qualityFilter: String? = nil
-    /// 来源筛选：sourceId，nil = 不限
-    @State private var sourceFilter: String? = nil
-    @State private var copiedItemId: String?
-
-    /// 当前结果里出现过的语言标签（有才显示筛选）
-    private var availableLanguages: [String] {
-        Array(Set(items.compactMap(\.language))).sorted()
-    }
-
-    /// 当前结果里出现过的清晰度标签
-    private var availableQualities: [String] {
-        Array(Set(items.compactMap(\.quality))).sorted()
-    }
-
-    /// 当前结果里出现过的来源（sourceId -> sourceName），保留首次出现顺序
-    private var availableSources: [(id: String, name: String)] {
-        var seen = Set<String>()
-        var list: [(id: String, name: String)] = []
-        for item in items where seen.insert(item.sourceId).inserted {
-            list.append((item.sourceId, item.sourceName))
-        }
-        return list
-    }
-
-    /// 筛选 + 排序后的结果列表
-    private var displayItems: [TorrentItem] {
-        var list = items
-        if let languageFilter {
-            list = list.filter { $0.language == languageFilter }
-        }
-        if let qualityFilter {
-            list = list.filter { $0.quality == qualityFilter }
-        }
-        if let sourceFilter {
-            list = list.filter { $0.sourceId == sourceFilter }
-        }
-        switch sortOrder {
-        case .relevance:
-            break
-        case .seedersDesc:
-            list.sort { ($0.seeders ?? -1, $0.leechers ?? -1) > ($1.seeders ?? -1, $1.leechers ?? -1) }
-        case .leechersDesc:
-            list.sort { ($0.leechers ?? -1, $0.seeders ?? -1) > ($1.leechers ?? -1, $1.seeders ?? -1) }
-        case .sizeDesc:
-            list.sort { TorrentItem.sizeBytes($0.size ?? "") > TorrentItem.sizeBytes($1.size ?? "") }
-        }
-        return list
-    }
 
     var body: some View {
         NavigationStack {
@@ -106,27 +42,7 @@ struct SearchView: View {
             .sheet(isPresented: $showErrors) {
                 errorsSheet
             }
-            .onChange(of: router.searchRequest) { _ in
-                consumeSearchRequest()
-            }
-            // TabView 懒加载：首次切到搜索 Tab 时本视图尚未挂载，
-            // onChange 感知不到之前发出的请求，onAppear 里补一次消费
-            .onAppear {
-                consumeSearchRequest()
-            }
         }
-    }
-
-    /// 消费 router 的待搜请求并立即执行搜索；无请求时不动作
-    private func consumeSearchRequest() {
-        guard let request = router.searchRequest else { return }
-        let trimmed = request.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            query = trimmed
-            startSearch()
-        }
-        // 消费请求，避免重复触发
-        router.searchRequest = nil
     }
 
     // MARK: - Search bar
@@ -136,14 +52,14 @@ struct SearchView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("输入关键词", text: $query)
+                TextField("输入关键词", text: $model.query)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .onSubmit { startSearch() }
-                if !query.isEmpty {
+                    .onSubmit { model.start() }
+                if !model.query.isEmpty {
                     Button {
-                        query = ""
+                        model.query = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -156,10 +72,10 @@ struct SearchView: View {
             .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             Button {
-                startSearch()
+                model.start()
             } label: {
                 Group {
-                    if isSearching {
+                    if model.isSearching {
                         ProgressView()
                             .controlSize(.small)
                     } else {
@@ -170,44 +86,40 @@ struct SearchView: View {
                 .frame(minWidth: 56)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(!canSearch)
+            .disabled(!model.canSearch)
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
-    }
-
-    private var canSearch: Bool {
-        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSearching
     }
 
     // MARK: - Status
 
     @ViewBuilder
     private var statusBar: some View {
-        if let statusMessage {
+        if let statusMessage = model.statusMessage {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
-                    Text(filterAwareStatus(statusMessage))
+                    Text(model.filterAwareStatus(statusMessage))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
-                    if !sourceErrors.isEmpty {
+                    if !model.sourceErrors.isEmpty {
                         Button("失败详情") {
                             showErrors = true
                         }
                         .font(.footnote.weight(.medium))
                     }
                 }
-                if !items.isEmpty {
+                if !model.items.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             // 排序
                             Menu {
                                 ForEach(ResultSort.allCases) { option in
                                     Button {
-                                        sortOrder = option
+                                        model.sortOrder = option
                                     } label: {
-                                        if option == sortOrder {
+                                        if option == model.sortOrder {
                                             Label(option.rawValue, systemImage: "checkmark")
                                         } else {
                                             Text(option.rawValue)
@@ -216,21 +128,21 @@ struct SearchView: View {
                                 }
                             } label: {
                                 filterChip(
-                                    title: sortOrder.rawValue,
+                                    title: model.sortOrder.rawValue,
                                     systemImage: "arrow.up.arrow.down",
-                                    active: sortOrder != .relevance
+                                    active: model.sortOrder != .relevance
                                 )
                             }
 
                             // 清晰度（结果中出现过才显示）
-                            if !availableQualities.isEmpty {
+                            if !model.availableQualities.isEmpty {
                                 Menu {
-                                    Button("全部清晰度") { qualityFilter = nil }
-                                    ForEach(availableQualities, id: \.self) { q in
+                                    Button("全部清晰度") { model.qualityFilter = nil }
+                                    ForEach(model.availableQualities, id: \.self) { q in
                                         Button {
-                                            qualityFilter = q
+                                            model.qualityFilter = q
                                         } label: {
-                                            if qualityFilter == q {
+                                            if model.qualityFilter == q {
                                                 Label(q, systemImage: "checkmark")
                                             } else {
                                                 Text(q)
@@ -239,22 +151,22 @@ struct SearchView: View {
                                     }
                                 } label: {
                                     filterChip(
-                                        title: qualityFilter ?? "清晰度",
+                                        title: model.qualityFilter ?? "清晰度",
                                         systemImage: "film",
-                                        active: qualityFilter != nil
+                                        active: model.qualityFilter != nil
                                     )
                                 }
                             }
 
                             // 语言
-                            if !availableLanguages.isEmpty {
+                            if !model.availableLanguages.isEmpty {
                                 Menu {
-                                    Button("全部语言") { languageFilter = nil }
-                                    ForEach(availableLanguages, id: \.self) { lang in
+                                    Button("全部语言") { model.languageFilter = nil }
+                                    ForEach(model.availableLanguages, id: \.self) { lang in
                                         Button {
-                                            languageFilter = lang
+                                            model.languageFilter = lang
                                         } label: {
-                                            if languageFilter == lang {
+                                            if model.languageFilter == lang {
                                                 Label(lang, systemImage: "checkmark")
                                             } else {
                                                 Text(lang)
@@ -263,21 +175,21 @@ struct SearchView: View {
                                     }
                                 } label: {
                                     filterChip(
-                                        title: languageFilter ?? "语言",
+                                        title: model.languageFilter ?? "语言",
                                         systemImage: "character.bubble",
-                                        active: languageFilter != nil
+                                        active: model.languageFilter != nil
                                     )
                                 }
                             }
                             // 来源（结果中出现过且多于 1 个源才显示）
-                            if availableSources.count > 1 {
+                            if model.availableSources.count > 1 {
                                 Menu {
-                                    Button("全部来源") { sourceFilter = nil }
-                                    ForEach(availableSources, id: \.id) { src in
+                                    Button("全部来源") { model.sourceFilter = nil }
+                                    ForEach(model.availableSources, id: \.id) { src in
                                         Button {
-                                            sourceFilter = src.id
+                                            model.sourceFilter = src.id
                                         } label: {
-                                            if sourceFilter == src.id {
+                                            if model.sourceFilter == src.id {
                                                 Label(src.name, systemImage: "checkmark")
                                             } else {
                                                 Text(src.name)
@@ -285,8 +197,8 @@ struct SearchView: View {
                                         }
                                     }
                                 } label: {
-                                    let active = sourceFilter != nil
-                                    let name = availableSources.first { $0.id == sourceFilter }?.name
+                                    let active = model.sourceFilter != nil
+                                    let name = model.availableSources.first { $0.id == model.sourceFilter }?.name
                                     filterChip(
                                         title: name ?? "来源",
                                         systemImage: "square.stack.3d.up",
@@ -301,15 +213,6 @@ struct SearchView: View {
             .padding(.horizontal)
             .padding(.bottom, 6)
         }
-    }
-
-    private func filterAwareStatus(_ base: String) -> String {
-        let filtered = displayItems.count
-        let total = items.count
-        if (languageFilter != nil || qualityFilter != nil || sourceFilter != nil), total != filtered {
-            return "\(base) · 筛选后 \(filtered) 条"
-        }
-        return base
     }
 
     private func filterChip(title: String, systemImage: String, active: Bool) -> some View {
@@ -331,7 +234,7 @@ struct SearchView: View {
 
     @ViewBuilder
     private var content: some View {
-        if isSearching && items.isEmpty {
+        if model.isSearching && model.items.isEmpty {
             VStack(spacing: 16) {
                 ProgressView()
                 Text("正在搜索…")
@@ -339,9 +242,9 @@ struct SearchView: View {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if items.isEmpty {
+        } else if model.items.isEmpty {
             emptyState
-        } else if displayItems.isEmpty {
+        } else if model.displayItems.isEmpty {
             VStack(spacing: 12) {
                 Image(systemName: "line.3.horizontal.decrease.circle")
                     .font(.system(size: 36, weight: .light))
@@ -352,17 +255,17 @@ struct SearchView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Button("清除筛选") {
-                    languageFilter = nil
-                    qualityFilter = nil
-                    sourceFilter = nil
+                    model.languageFilter = nil
+                    model.qualityFilter = nil
+                    model.sourceFilter = nil
                 }
                 .buttonStyle(.bordered)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
-                ForEach(displayItems) { item in
-                    TorrentRow(item: item, justCopied: copiedItemId == item.id) {
+                ForEach(model.displayItems) { item in
+                    TorrentRow(item: item, justCopied: model.copiedItemId == item.id) {
                         copyMagnet(item)
                     }
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
@@ -387,7 +290,7 @@ struct SearchView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-            } else if statusMessage != nil {
+            } else if model.statusMessage != nil {
                 Text("没有找到结果")
                     .font(.headline)
                 Text("可换个关键词，或查看失败源详情")
@@ -416,9 +319,8 @@ struct SearchView: View {
                     List {
                         ForEach(settingsStore.searchHistory, id: \.self) { h in
                             Button {
-                                query = h
                                 showHistory = false
-                                startSearch()
+                                model.start(h)
                             } label: {
                                 Label(h, systemImage: "magnifyingglass")
                                     .foregroundStyle(.primary)
@@ -451,7 +353,7 @@ struct SearchView: View {
     private var errorsSheet: some View {
         NavigationStack {
             List {
-                ForEach(sourceErrors, id: \.sourceId) { r in
+                ForEach(model.sourceErrors, id: \.sourceId) { r in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(r.sourceName)
                             .font(.headline)
@@ -476,14 +378,14 @@ struct SearchView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("复制全部") {
-                        let text = sourceErrors.compactMap { r -> String? in
+                        let text = model.sourceErrors.compactMap { r -> String? in
                             guard let e = r.error else { return nil }
                             return "[\(r.sourceId)] \(e.localizedDescription)\n\(e.diagnosticDetail)"
                         }.joined(separator: "\n\n")
                         Clipboard.copy(text)
                         showToast("已复制诊断信息")
                     }
-                    .disabled(sourceErrors.isEmpty)
+                    .disabled(model.sourceErrors.isEmpty)
                 }
             }
         }
@@ -492,113 +394,13 @@ struct SearchView: View {
 
     // MARK: - Actions
 
-    private func startSearch() {
-        searchTask?.cancel()
-        searchTask = Task { await runSearch() }
-    }
-
-    private func runSearch() async {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return }
-
-        let enabled = sourceStore.enabledSources
-        guard !enabled.isEmpty else {
-            statusMessage = EngineError.noEnabledSources.errorDescription
-            items = []
-            sourceErrors = []
-            return
-        }
-
-        isSearching = true
-        statusMessage = nil
-        items = []
-        sourceErrors = []
-        languageFilter = nil
-        qualityFilter = nil
-        sourceFilter = nil
-        copiedItemId = nil
-        settingsStore.addHistory(q)
-
-        var rules: [String: SourceRule] = [:]
-        for s in enabled {
-            do {
-                rules[s.manifest.id] = try sourceStore.rule(for: s)
-            } catch let error as EngineError {
-                sourceErrors.append(
-                    SourceSearchResult(
-                        sourceId: s.manifest.id,
-                        sourceName: s.manifest.name,
-                        items: [],
-                        error: error
-                    )
-                )
-            } catch {
-                sourceErrors.append(
-                    SourceSearchResult(
-                        sourceId: s.manifest.id,
-                        sourceName: s.manifest.name,
-                        items: [],
-                        error: .sslError(detail: error.localizedDescription)
-                    )
-                )
-            }
-        }
-
-        let results = await SearchService.shared.search(
-            query: q,
-            sources: enabled.filter { rules[$0.manifest.id] != nil },
-            rules: rules
-        )
-
-        if Task.isCancelled {
-            isSearching = false
-            return
-        }
-
-        var all: [TorrentItem] = []
-        var failures = sourceErrors
-        var successCount = 0
-        for r in results {
-            if r.error != nil {
-                failures.append(r)
-            } else {
-                successCount += 1
-                all.append(contentsOf: r.items)
-            }
-        }
-
-        // 去重（同 magnet 优先保留）
-        var seen = Set<String>()
-        var unique: [TorrentItem] = []
-        for item in all {
-            let key = item.magnet?.lowercased() ?? item.id
-            if seen.insert(key).inserted {
-                unique.append(item)
-            }
-        }
-
-        items = unique
-        sourceErrors = failures
-
-        if successCount == 0 && unique.isEmpty {
-            statusMessage = failures.isEmpty
-                ? "未返回结果"
-                : "全部源失败（\(failures.count)）"
-        } else if failures.isEmpty {
-            statusMessage = "\(successCount) 个源 · \(unique.count) 条结果"
-        } else {
-            statusMessage = "\(successCount) 成功 / \(failures.count) 失败 · \(unique.count) 条"
-        }
-        isSearching = false
-    }
-
     private func copyMagnet(_ item: TorrentItem) {
         guard let magnet = item.magnet, item.hasMagnet else {
             showToast("无有效磁力链接")
             return
         }
         Clipboard.copy(magnet)
-        copiedItemId = item.id
+        model.copiedItemId = item.id
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         showToast("已复制，可到 iTorrent 粘贴下载", duration: 2.4)
 
@@ -610,7 +412,7 @@ struct SearchView: View {
         }
         Task {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
-            if copiedItemId == item.id { copiedItemId = nil }
+            if model.copiedItemId == item.id { model.copiedItemId = nil }
         }
     }
 

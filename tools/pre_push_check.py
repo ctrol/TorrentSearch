@@ -138,14 +138,18 @@ def check_modules():
 def check_function_consistency():
     """关键 UI 引用与模型字段的存在性核对（防改 A 漏 B）。"""
     search = (SRC / "Views/Search/SearchView.swift").read_text()
+    smodel = (SRC / "App/SearchModel.swift").read_text()
+    search_all = search + smodel
     item = (SRC / "Models/TorrentItem.swift").read_text()
     checks = [
         ("TorrentItem.language", "var language: String?" in item or "language: String?" in item),
         ("TorrentItem.quality", "quality: String?" in item),
-        ("SearchView.sourceFilter", "sourceFilter" in search),
-        ("SearchView.languageFilter", "languageFilter" in search),
-        ("SearchView.qualityFilter", "qualityFilter" in search),
-        ("SearchView 排序菜单", "ResultSort" in search),
+        ("SearchView.sourceFilter", "sourceFilter" in search_all),
+        ("SearchView.languageFilter", "languageFilter" in search_all),
+        ("SearchView.qualityFilter", "qualityFilter" in search_all),
+        ("SearchModel 统一入口 start()", "func start(" in smodel and "SearchModel.shared" in search),
+        ("RootTabView 统一消费路由请求", "searchModel.start" in (SRC / "App/RootTabView.swift").read_text()),
+        ("SearchView 排序菜单", "ResultSort" in search_all),
         ("TorrentRow 徽章化", "metaChip" in search),
     ]
     for name, ok in checks:
