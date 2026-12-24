@@ -14,12 +14,12 @@
     {
       "id": "heikediguo",
       "name": "黑客帝国",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "api": 2,
-      "description": "黑客帝国.com · api=2 PoW 握手 + 站点登录 + 5 域名镜像故障转移 + 首页推荐（海报 URL 修正）",
+      "description": "黑客帝国.com · api=2 PoW 握手 + 站点登录 + 5 域名镜像故障转移 + 首页推荐（banner 海报统一 384 路径）",
       "minAppVersion": "1.1.4",
-      "file": "heikediguo-1.0.3.zip",
-      "sha256": "32ee0852d1b3d86d90c1c9b7c9572ace067521844b021d16c283cf892c0cb281"
+      "file": "heikediguo-1.0.4.zip",
+      "sha256": "beabd8322ebb6fa05d0ce39c4814183be8e07d2e845e9b8b80d8eaa14c9c9945"
     }
   ]
 }

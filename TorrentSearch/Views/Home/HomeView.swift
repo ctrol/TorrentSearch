@@ -215,12 +215,14 @@ struct HomeView: View {
     }
 }
 
-/// 海报卡片：图加载失败时用标题首字占位
+/// 海报卡片：图加载失败时用标题首字占位，并自动重试（缓解首页并发加载的偶发失败）
 struct PosterCard: View {
     let item: HomeItem
     let onTap: () -> Void
 
     @State private var failed = false
+    @State private var retryCount = 0
+    @State private var retryToken = 0
 
     private var cardWidth: CGFloat { 118 }
     private var posterHeight: CGFloat { 164 }
@@ -239,11 +241,12 @@ struct PosterCard: View {
                                     .resizable()
                                     .aspectRatio(contentMode: .fill)
                             case .failure:
-                                placeholder.onAppear { failed = true }
+                                placeholder.onAppear { scheduleRetry() }
                             default:
                                 placeholder
                             }
                         }
+                        .id(retryToken)
                     } else {
                         placeholder
                     }
@@ -279,6 +282,30 @@ struct PosterCard: View {
             }
         }
         .buttonStyle(.plain)
+        .onAppear {
+            // 复用卡片时重置重试状态，给加载失败过的图新的机会
+            if failed, retryCount >= Self.maxRetries {
+                retryCount = 0
+                failed = false
+                retryToken += 1
+            }
+        }
+    }
+
+    private static let maxRetries = 2
+
+    private func scheduleRetry() {
+        guard retryCount < Self.maxRetries else {
+            failed = true
+            return
+        }
+        retryCount += 1
+        let delay: UInt64 = UInt64(retryCount) * 1_200_000_000
+        Task {
+            try? await Task.sleep(nanoseconds: delay)
+            failed = false
+            retryToken += 1
+        }
     }
 
     private var placeholder: some View {
