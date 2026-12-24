@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -103,13 +104,19 @@ def check_version():
     # 与远端 main 比较：构建号必须严格递增，版本号不能回退
     run(["git", "fetch", "-q", "origin"])
     remote = run(["git", "show", "origin/main:project.yml"]).stdout
+    local_text = (REPO / "project.yml").read_text()
     if remote.strip():
+        # 仅当 project.yml 相对远端有变更时才要求构建号递增（文档/工具类提交不受限）
+        version_changed = remote.strip() != local_text.strip()
         m_ver = re.search(r'MARKETING_VERSION:\s*"(\d+\.\d+\.\d+)"', remote)
         m_build = re.search(r'CURRENT_PROJECT_VERSION:\s*"(\d+)"', remote)
         if m_build:
             r_build = int(m_build.group(1))
-            check("版本检查: 构建号递增", build > r_build,
-                  f"本地 {build} vs 远端 main {r_build}")
+            if version_changed:
+                check("版本检查: 构建号递增", build > r_build,
+                      f"本地 {build} vs 远端 main {r_build}")
+            else:
+                print(f"[SKIP] 版本检查: 构建号递增（project.yml 无变更，当前 {build}）")
         if m_ver:
             r_ver = m_ver.group(1)
             r_parts = [int(x) for x in r_ver.split(".")]
@@ -135,6 +142,59 @@ def check_modules():
     tail = [l for l in r.stdout.splitlines() if l.startswith("[FAIL]")]
     check("模块检查: check_modules.py 全项通过", ok,
           "; ".join(tail[:5]) if tail else (r.stdout.splitlines()[-1] if r.stdout else r.stderr[-200:]))
+
+
+# ---------------------------------------------------------------- 3.5 规范同步检查
+SPEC_NAME = "站源模块规范_v2.md"
+SPEC_REMOTE_URLS = [
+    "https://raw.githubusercontent.com/ctrol/TorrentSearchModule/main/"
+    + urllib.parse.quote(SPEC_NAME),
+    "https://cdn.jsdelivr.net/gh/ctrol/TorrentSearchModule@main/"
+    + urllib.parse.quote(SPEC_NAME),
+]
+
+
+def _spec_body(text: str) -> str:
+    """去掉交叉引用声明块后比较正文，避免声明差异误报。"""
+    return "\n".join(l for l in text.splitlines() if not l.startswith("> 📌")).strip()
+
+
+def check_spec_sync(skip_network: bool):
+    """站源模块规范双副本一致性：App docs/ 副本 vs TorrentSearchModule 权威版本。
+
+    权威版本获取顺序：本地克隆目录 → GitHub raw → jsDelivr 镜像。
+    内容不一致 → FAIL（阻断推送）；无法获取 → WARN（提醒人工确认）。
+    """
+    local = REPO / "docs" / SPEC_NAME
+    if not local.exists():
+        check("规范同步: docs 副本存在", False, "WARN: 文件缺失，跳过比对")
+        return
+    body = _spec_body(local.read_text())
+    auth_text, src = None, ""
+    for cand in (Path("/tmp/modrepo"), Path.home() / "TorrentSearchModule"):
+        if (cand / SPEC_NAME).exists():
+            auth_text, src = (cand / SPEC_NAME).read_text(), str(cand)
+            break
+    if auth_text is None and not skip_network:
+        import os
+        import urllib.request
+        token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        for url in SPEC_REMOTE_URLS:
+            try:
+                req = urllib.request.Request(url)
+                if token:
+                    req.add_header("Authorization", f"Bearer {token}")
+                auth_text = urllib.request.urlopen(req, timeout=10).read().decode()
+                src = url.split("/")[2]
+                break
+            except Exception:
+                continue
+    if auth_text is None:
+        check("规范同步: 与权威版本一致", False,
+              "WARN: 无法获取 TorrentSearchModule 的规范文件，请人工确认两边是否同步")
+        return
+    check(f"规范同步: 与权威版本一致（来源 {src}）", _spec_body(auth_text) == body,
+          "" if _spec_body(auth_text) == body else "两边正文不一致，请先更新权威版本再同步副本")
 
 
 # ---------------------------------------------------------------- 4. 功能一致性
@@ -169,6 +229,7 @@ def main():
         check_modules()
     else:
         print("[SKIP] 模块检查（--skip-network）")
+    check_spec_sync(skip_network)
     print()
     failed = [n for n, ok in results if not ok]
     if failed:
