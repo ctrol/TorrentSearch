@@ -197,7 +197,7 @@ private final class BrowserEngine {
         do {
             raw = try await webView.callAsyncJavaScript(
                 script,
-                arguments: nil,
+                arguments: [:],
                 in: nil,
                 in: .page
             ) as? String
