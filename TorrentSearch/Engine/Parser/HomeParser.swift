@@ -223,7 +223,7 @@ enum HomeParser {
             posterURL: posterURL,
             detailURL: detailURL,
             note: values["note"] ?? nil,
-            score: Self.normalizedScore(values["score"])
+            score: Self.normalizedScore(values["score"] ?? nil)
         )
     }
 
