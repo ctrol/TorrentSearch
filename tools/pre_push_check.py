@@ -219,6 +219,9 @@ def check_function_consistency():
         ("TorrentRow 徽章化", "metaChip" in search),
         ("magnetResolve: TorrentItem.resolveUrl", "resolveUrl" in item),
         ("magnetResolve: ListParser 渲染 resolveUrl", "resolveUrl" in (SRC / "Engine/Parser/ListParser.swift").read_text()),
+        ("magnetResolve: ListParser 全链路签名一致",
+            (SRC / "Engine/Parser/ListParser.swift").read_text().count("magnetResolve: SourceRule.MagnetResolveConfig") >= 4
+            and "magnetResolve: magnetResolve" in (SRC / "Engine/Parser/ListParser.swift").read_text()),
         ("magnetResolve: SearchService 第三跳接入", "resolveMagnets" in svc and "MagnetResolveCache" in svc),
         ("magnetResolve: MagnetResolver 提取与缓存", "extractMagnet" in resolver and "MagnetResolveCache" in resolver),
         ("magnetResolve: SourceModuleLoader 校验", "magnetResolve" in loader),

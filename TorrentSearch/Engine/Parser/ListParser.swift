@@ -235,7 +235,8 @@ enum ListParser {
         listRule: SourceRule.ListConfig,
         sourceId: String,
         sourceName: String,
-        titlePrefix: String?
+        titlePrefix: String?,
+        magnetResolve: SourceRule.MagnetResolveConfig? = nil
     ) throws -> [TorrentItem] {
         let json = try JSONSerialization.jsonObject(with: data)
         let target = value(at: listRule.item, in: json)
