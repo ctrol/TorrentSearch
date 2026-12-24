@@ -106,17 +106,27 @@ struct SearchView: View {
             .sheet(isPresented: $showErrors) {
                 errorsSheet
             }
-            .onChange(of: router.searchRequest) { request in
-                guard let request else { return }
-                let trimmed = request.query.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    query = trimmed
-                    startSearch()
-                }
-                // 消费请求，避免重复触发
-                router.searchRequest = nil
+            .onChange(of: router.searchRequest) { _ in
+                consumeSearchRequest()
+            }
+            // TabView 懒加载：首次切到搜索 Tab 时本视图尚未挂载，
+            // onChange 感知不到之前发出的请求，onAppear 里补一次消费
+            .onAppear {
+                consumeSearchRequest()
             }
         }
+    }
+
+    /// 消费 router 的待搜请求并立即执行搜索；无请求时不动作
+    private func consumeSearchRequest() {
+        guard let request = router.searchRequest else { return }
+        let trimmed = request.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            query = trimmed
+            startSearch()
+        }
+        // 消费请求，避免重复触发
+        router.searchRequest = nil
     }
 
     // MARK: - Search bar
