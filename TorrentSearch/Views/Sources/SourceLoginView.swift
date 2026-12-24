@@ -124,7 +124,7 @@ private struct SourceLoginWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         var lastReloadToken = 0
         private let hosts: [String]
-        private let webHolder: LoginWebViewHolder
+        let webHolder: LoginWebViewHolder
         private let onCookies: ([HTTPCookie]) -> Void
         private let onUserAgent: (String) -> Void
 
