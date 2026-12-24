@@ -1,3 +1,13 @@
+## 1.4.4
+
+- 架构升级：新增 `browserMode` 常驻 WebView 浏览器会话层（App 1.4.4+）
+  - 登录验证通过后接管 WKWebView 作为常驻引擎；首页/搜索/详情/磁力/海报全部在页面上下文执行 JS fetch，
+    继承真实 UA、Cookie、TLS 指纹与 Referer，根治 Cloudflare 对 URLSession 的 403 拦截
+  - api=2 且「需要登录、无 PoW 握手」的站点自动启用（如 SeedHub），也可由规则显式声明
+  - 首页海报支持 `posterFallback`（data-src 缺失回退 src），图片加载走会话层（带 Cookie/Referer）
+  - 首页卡片点击搜索自动去掉英文副标题，提升中文站搜索命中率
+- 规范文档新增 §2.6 browserMode（双仓库同步）
+
 ## 1.4.3
 
 - 修复：首页/源测试无限转圈——WebView 回退的页面加载器在 start() 返回后被提前释放

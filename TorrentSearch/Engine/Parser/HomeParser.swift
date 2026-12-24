@@ -320,9 +320,10 @@ enum HomeParser {
         }
 
         let identifier = values["hid"] ?? values["link"] ?? nil
-        // 海报/详情地址：优先模板渲染；未声明模板时回退到字段（html 栏目海报常直接来自字段）
+        // 海报/详情地址：优先模板渲染；未声明模板时回退到字段（data-src 为空时回退 src）
+        let posterValue = (values["poster"] ?? nil) ?? (values["posterFallback"] ?? nil)
         let posterURL = render(section.posterTemplate)
-            ?? (values["poster"] ?? nil).flatMap { $0.isEmpty ? nil : URL(string: $0) }
+            ?? posterValue.flatMap { $0.isEmpty ? nil : URL(string: $0) }
         let detailURL = render(section.detailUrlTemplate)
             ?? (values["link"] ?? values["detailUrl"] ?? nil).flatMap { $0.isEmpty ? nil : URL(string: $0) }
         return HomeItem(

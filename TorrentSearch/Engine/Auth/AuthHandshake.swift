@@ -35,7 +35,8 @@ actor AuthHandshake {
             body: body,
             contentType: contentType,
             hosts: hosts,
-            sourceId: sourceId
+            sourceId: sourceId,
+            rule: rule
         )
         try detectLoginPage(response, rule: rule, sourceId: sourceId)
 
@@ -49,7 +50,8 @@ actor AuthHandshake {
                 body: body,
                 contentType: contentType,
                 hosts: hosts,
-                sourceId: sourceId
+                sourceId: sourceId,
+                rule: rule
             )
             try detectLoginPage(retry, rule: rule, sourceId: sourceId)
             if isVerificationPage(retry.data, keyword: auth?.verifyKeyword) {
@@ -80,8 +82,29 @@ actor AuthHandshake {
         body: String?,
         contentType: String?,
         hosts: [String],
-        sourceId: String
+        sourceId: String,
+        rule: SourceRule
     ) async throws -> SourceHTTPClient.Response {
+        // 常驻 WebView 浏览器会话层：页面上下文 JS fetch，继承真实浏览器指纹与 Cookie
+        if shouldUseBrowserSession(rule: rule),
+           let baseURL = URL(string: rule.search.url),
+           let url = URL(string: urlString) {
+            let browser = try await BrowserSession.shared.request(
+                sourceId: sourceId,
+                url: url,
+                method: method,
+                headers: headers,
+                body: body,
+                baseURL: baseURL,
+                hosts: hosts
+            )
+            return SourceHTTPClient.Response(
+                data: browser.data,
+                url: browser.url,
+                statusCode: browser.statusCode,
+                headers: browser.headers
+            )
+        }
         try await client.sessionRequest(
             method: method,
             urlString: urlString,
@@ -127,7 +150,8 @@ actor AuthHandshake {
                     body: nil,
                     contentType: nil,
                     hosts: hosts,
-                    sourceId: sourceId
+                    sourceId: sourceId,
+                    rule: rule
                 )
                 guard let json = try? JSONSerialization.jsonObject(with: challenge.data) as? [String: Any],
                       let N = json["N"] as? String,
@@ -161,7 +185,8 @@ actor AuthHandshake {
                     body: formEncode(resolved),
                     contentType: "application/x-www-form-urlencoded; charset=utf-8",
                     hosts: hosts,
-                    sourceId: sourceId
+                    sourceId: sourceId,
+                    rule: rule
                 )
                 if let result = try? JSONSerialization.jsonObject(with: submit.data) as? [String: Any],
                    let success = result["success"] as? Bool, !success {

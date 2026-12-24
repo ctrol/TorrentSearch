@@ -1,6 +1,11 @@
 import SwiftUI
 import WebKit
 
+/// 持有登录 WebView，便于验证通过后将其移交给常驻浏览器会话层
+private final class LoginWebViewHolder: ObservableObject {
+    var webView: WKWebView?
+}
+
 /// 内嵌登录页：用户在 WebView 中自行登录，完成后仅导出该源白名单域名的 Cookie
 struct SourceLoginView: View {
     let source: InstalledSource
@@ -10,6 +15,7 @@ struct SourceLoginView: View {
     var onSaved: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var webHolder = LoginWebViewHolder()
     @State private var collectedCookies: [HTTPCookie] = []
     @State private var collectedUserAgent: String?
     @State private var reloadToken = 0
@@ -30,6 +36,7 @@ struct SourceLoginView: View {
                     hosts: source.manifest.hosts,
                     initialCookies: initialCookies,
                     reloadToken: reloadToken,
+                    webHolder: webHolder,
                     onCookies: { collectedCookies = $0 },
                     onUserAgent: { collectedUserAgent = $0 }
                 )
@@ -47,6 +54,15 @@ struct SourceLoginView: View {
                             if let ua = collectedUserAgent {
                                 // cf_clearance 绑定 UA：请求必须使用同一 User-Agent
                                 await SourceSessionStore.shared.setUserAgent(ua, for: source.manifest.id)
+                            }
+                            // 接管已通过验证的 WebView 作为常驻浏览器会话，后续请求不再走 URLSession
+                            if let webView = webHolder.webView {
+                                await BrowserSession.shared.adopt(
+                                    sourceId: source.manifest.id,
+                                    webView: webView,
+                                    baseURL: loginURL,
+                                    hosts: source.manifest.hosts
+                                )
                             }
                             onSaved?()
                             dismiss()
@@ -73,11 +89,12 @@ private struct SourceLoginWebView: UIViewRepresentable {
     let hosts: [String]
     let initialCookies: [HTTPCookie]
     let reloadToken: Int
+    let webHolder: LoginWebViewHolder
     let onCookies: ([HTTPCookie]) -> Void
     let onUserAgent: (String) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(hosts: hosts, onCookies: onCookies, onUserAgent: onUserAgent)
+        Coordinator(hosts: hosts, webHolder: webHolder, onCookies: onCookies, onUserAgent: onUserAgent)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -86,6 +103,7 @@ private struct SourceLoginWebView: UIViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
+        context.coordinator.webHolder.webView = webView
         // 注入握手 Cookie 后再加载，避免站点直接返回安全验证页
         let store = config.websiteDataStore.httpCookieStore
         for cookie in initialCookies {
@@ -106,11 +124,13 @@ private struct SourceLoginWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         var lastReloadToken = 0
         private let hosts: [String]
+        private let webHolder: LoginWebViewHolder
         private let onCookies: ([HTTPCookie]) -> Void
         private let onUserAgent: (String) -> Void
 
-        init(hosts: [String], onCookies: @escaping ([HTTPCookie]) -> Void, onUserAgent: @escaping (String) -> Void) {
+        init(hosts: [String], webHolder: LoginWebViewHolder, onCookies: @escaping ([HTTPCookie]) -> Void, onUserAgent: @escaping (String) -> Void) {
             self.hosts = hosts.map { AuthURLResolver.normalizedHost($0) }
+            self.webHolder = webHolder
             self.onCookies = onCookies
             self.onUserAgent = onUserAgent
         }

@@ -12,6 +12,8 @@ struct SourceRule: Codable {
     let login: LoginConfig?
     /// 可选：首页推荐声明（最新/热门影视，含海报）
     let home: HomeConfig?
+    /// api=2 可选：强制使用常驻 WebView 浏览器会话层（Cloudflare 等 JS 挑战站）
+    let browserMode: Bool?
 
     struct SearchConfig: Codable {
         let method: String?

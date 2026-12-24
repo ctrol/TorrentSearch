@@ -250,6 +250,17 @@ def check_function_consistency():
         ("WebView 加载器存活注册表",
             "static var active" in (SRC / "Engine/Network/WebViewFetcher.swift").read_text()
             and "Self.active.removeValue" in (SRC / "Engine/Network/WebViewFetcher.swift").read_text()),
+        ("browserMode: 规则字段", "browserMode" in (SRC / "Models/SourceRule.swift").read_text()),
+        ("browserMode: 常驻会话层",
+            "final class BrowserSession" in (SRC / "Engine/Network/BrowserSession.swift").read_text()
+            and "credentials: 'include'" in (SRC / "Engine/Network/BrowserSession.swift").read_text()),
+        ("browserMode: AuthHandshake 路由",
+            "shouldUseBrowserSession" in (SRC / "Engine/Auth/AuthHandshake.swift").read_text()),
+        ("browserMode: 登录接管 WebView",
+            "BrowserSession.shared.adopt" in (SRC / "Views/Sources/SourceLoginView.swift").read_text()),
+        ("browserMode: 海报会话加载",
+            "SessionPosterLoader.image" in (SRC / "Views/Home/HomeView.swift").read_text()),
+        ("browserMode: 海报回退字段", "posterFallback" in (SRC / "Engine/Parser/HomeParser.swift").read_text()),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)

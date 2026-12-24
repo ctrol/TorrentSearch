@@ -162,8 +162,8 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
                     ForEach(group.items) { item in
-                        PosterCard(item: item) {
-                            router.requestSearch(query: item.title)
+                        PosterCard(item: item, sourceId: group.sourceId) {
+                            router.requestSearch(query: Self.cleanSearchQuery(item.title))
                         }
                     }
                 }
@@ -200,6 +200,18 @@ struct HomeView: View {
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 首页标题常带英文副标题（"泥面人 Clayface"），搜索中文站时去掉英文尾部提升命中率
+    private static func cleanSearchQuery(_ title: String) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.range(of: "\\p{Script=Han}", options: .regularExpression) != nil else { return trimmed }
+        let cleaned = trimmed.replacingOccurrences(
+            of: "\\s+[A-Za-z0-9][A-Za-z0-9 .:,'\"\\-]*$",
+            with: "",
+            options: .regularExpression
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? trimmed : cleaned
     }
 
     // MARK: - Load
@@ -245,11 +257,13 @@ struct HomeView: View {
 /// 海报卡片：图加载失败时用标题首字占位，并自动重试（缓解首页并发加载的偶发失败）
 struct PosterCard: View {
     let item: HomeItem
+    let sourceId: String
     let onTap: () -> Void
 
     @State private var failed = false
     @State private var retryCount = 0
     @State private var retryToken = 0
+    @State private var loadedImage: UIImage?
 
     private var cardWidth: CGFloat { 118 }
     private var posterHeight: CGFloat { 164 }
@@ -261,19 +275,24 @@ struct PosterCard: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color(.tertiarySystemBackground))
                     if let url = item.posterURL, !failed {
-                        AsyncImage(url: url) { phase in
-                            switch phase {
-                            case .success(let image):
-                                image
+                        Group {
+                            if let loadedImage {
+                                Image(uiImage: loadedImage)
                                     .resizable()
                                     .aspectRatio(contentMode: .fill)
-                            case .failure:
-                                placeholder.onAppear { scheduleRetry() }
-                            default:
+                            } else {
                                 placeholder
                             }
                         }
                         .id(retryToken)
+                        .task(id: retryToken) {
+                            loadedImage = nil
+                            if let image = await SessionPosterLoader.image(url: url, sourceId: sourceId) {
+                                loadedImage = image
+                            } else {
+                                scheduleRetry()
+                            }
+                        }
                     } else {
                         placeholder
                     }
