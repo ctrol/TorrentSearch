@@ -28,7 +28,7 @@ enum HomeParser {
         siteURL: URL,
         sourceId: String,
         sourceName: String,
-        detailFetcher: (@escaping (URL) async -> String?)? = nil
+        detailFetcher: ((URL) async -> String?)? = nil
     ) async throws -> [HomeSectionGroup] {
         guard let home = rule.home, home.enabled != false, !home.sections.isEmpty else { return [] }
         let text = try ListParser.decode(data, encodingName: home.encoding)
@@ -63,7 +63,7 @@ enum HomeParser {
         text: String,
         siteURL: URL,
         sourceId: String,
-        detailFetcher: (@escaping (URL) async -> String?)?
+        detailFetcher: ((URL) async -> String?)?
     ) async -> [(title: String?, items: [HomeItem])]? {
         switch section.type.lowercased() {
         case "html":
@@ -83,7 +83,7 @@ enum HomeParser {
         text: String,
         siteURL: URL,
         sourceId: String,
-        detailFetcher: (@escaping (URL) async -> String?)?
+        detailFetcher: ((URL) async -> String?)?
     ) async -> [(title: String?, items: [HomeItem])]? {
         guard let itemSelector = section.item?.trimmingCharacters(in: .whitespacesAndNewlines),
               !itemSelector.isEmpty else { return nil }
