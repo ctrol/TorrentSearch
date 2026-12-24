@@ -246,7 +246,7 @@ def check_function_consistency():
         ("CF 回退: 登录捕获真实 UA",
             "navigator.userAgent" in (SRC / "Views/Sources/SourceLoginView.swift").read_text()),
         ("EngineError switch 全覆盖",
-            all("case ." + c in eng for c in eng_cases)),
+            all("case ." + c in eng_src for c in eng_cases)),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)
