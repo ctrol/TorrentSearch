@@ -1,3 +1,13 @@
+## 1.4.6
+
+- 修复：SeedHub 搜索/首页失败「安全连接失败 · sslError 执行 JavaScript 返回结果的类型不受支持」
+  - 根因：常驻 WebView 会话层用 `evaluateJavaScript` 执行 `(async () => ...)()`，其返回值为 Promise；
+    WKWebView 不支持 Promise 作为脚本结果，抛 `WKErrorJavaScriptResultTypeIsUnsupported`
+    （Swift `try?` 之外的错误经 URL 层包装成 `sslError`，显示为「安全连接失败」）
+  - 现改用 iOS 14+ `callAsyncJavaScript(..., in: .page)` 执行异步函数体并等待 Promise，
+    同时将浏览器脚本错误归类为 `webFetchFailed` 而非 `sslError`
+  - 推送前检查新增「evaluateJavaScript 返回 Promise 风险」阻断项
+
 ## 1.4.5
 
 - 修复：启动即崩溃（`NSJSONSerialization dataWithJSONObject: Invalid top-level type in JSON write`）

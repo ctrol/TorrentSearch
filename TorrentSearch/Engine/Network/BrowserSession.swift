@@ -171,29 +171,40 @@ private final class BrowserEngine {
         let headersJS = jsLiteral(requestHeaders)
         let bodyJS = body.map { jsLiteral($0) } ?? "null"
 
+        // callAsyncJavaScript 会把函数体包进 async 函数并等待 Promise；
+        // evaluateJavaScript 不支持返回 Promise（WKErrorJavaScriptResultTypeIsUnsupported）
         let script = """
-        (async () => {
-          try {
-            const resp = await fetch(\(urlJS), {
-              method: \(methodJS),
-              headers: \(headersJS),
-              body: \(bodyJS),
-              credentials: 'include',
-              redirect: 'follow'
-            });
-            const buf = await resp.arrayBuffer();
-            const bytes = new Uint8Array(buf);
-            let bin = '';
-            for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-            const hs = {};
-            resp.headers.forEach((v, k) => { hs[k] = v; });
-            return JSON.stringify({ status: resp.status, url: resp.url, body: btoa(bin), headers: hs });
-          } catch (e) {
-            return JSON.stringify({ status: 0, url: \(urlJS), error: String(e), headers: {} });
-          }
-        })()
+        try {
+          const resp = await fetch(\(urlJS), {
+            method: \(methodJS),
+            headers: \(headersJS),
+            body: \(bodyJS),
+            credentials: 'include',
+            redirect: 'follow'
+          });
+          const buf = await resp.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = '';
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          const hs = {};
+          resp.headers.forEach((v, k) => { hs[k] = v; });
+          return JSON.stringify({ status: resp.status, url: resp.url, body: btoa(bin), headers: hs });
+        } catch (e) {
+          return JSON.stringify({ status: 0, url: \(urlJS), error: String(e), headers: {} });
+        }
         """
-        guard let raw = try await webView.evaluateJavaScript(script) as? String,
+        let raw: String?
+        do {
+            raw = try await webView.callAsyncJavaScript(
+                script,
+                arguments: nil,
+                in: nil,
+                in: .page
+            ) as? String
+        } catch {
+            throw EngineError.webFetchFailed(reason: "浏览器脚本执行失败：\(error.localizedDescription)")
+        }
+        guard let raw,
               let json = raw.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else {
             throw EngineError.webFetchFailed(reason: "浏览器请求返回无法解析")
