@@ -1,0 +1,166 @@
+# 在 GitHub 托管的 macOS Runner 上生成工程并编译。
+# 默认产出「未签名」IPA，便于自行侧载签名。
+# 若配置了签名 Secrets，可改为正式签名构建（见文末说明）。
+
+name: iOS Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  SCHEME: TorrentSearch
+  PROJECT: TorrentSearch.xcodeproj
+  CONFIGURATION: Release
+
+jobs:
+  build:
+    # 使用 Intel runner：macOS arm64 runner 容量紧张时容易长时间排队甚至被取消
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pre-build checks (modules, code, bugs, version — blocking)
+        run: |
+          python3 -m pip install --user --break-system-packages --quiet beautifulsoup4 tree_sitter tree_sitter_swift || echo "some deps unavailable, partial checks"
+          python3 tools/pre_push_check.py
+
+      - name: Show runner & Xcode
+        run: |
+          uname -m
+          sw_vers || true
+          ls /Applications | grep -i Xcode || true
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Select Xcode (with usable iOS SDK)
+        run: |
+          set -euo pipefail
+          has_ios_sdk() {
+            local dev="$1/Contents/Developer"
+            [ -d "$dev/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk" ] || return 1
+            DEVELOPER_DIR="$dev" xcrun --sdk iphoneos --show-sdk-version >/dev/null 2>&1
+          }
+          DEFAULT_XCODE=$(xcode-select -p | sed 's#/Contents/Developer$##')
+          if has_ios_sdk "$DEFAULT_XCODE"; then
+            echo "Using default Xcode: $DEFAULT_XCODE"
+          else
+            FOUND=""
+            for app in /Applications/Xcode*.app; do
+              if has_ios_sdk "$app"; then
+                FOUND="$app"
+                echo "Using $app"
+                sudo xcode-select -s "$app"
+                break
+              fi
+            done
+            if [ -z "$FOUND" ]; then
+              echo "No Xcode with a usable iOS SDK found" >&2
+              exit 1
+            fi
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          # 直接下载官方预编译二进制，避免 Homebrew 在 Intel runner 上从源码编译
+          # 并触发 xcodeproj / xcode-project-format 的 SPM tools-version 冲突
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          mkdir -p "$RUNNER_TEMP/xcodegen"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          BIN=$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen | head -n 1)
+          test -n "$BIN"
+          chmod +x "$BIN"
+          sudo cp "$BIN" /usr/local/bin/xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project "$PROJECT" \
+            -scheme "$SCHEME"
+
+      - name: Build (unsigned, generic iOS)
+        id: build
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration "$CONFIGURATION" \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee build/xcodebuild.log
+
+      - name: Show build errors
+        if: failure() && steps.build.outcome == 'failure'
+        run: |
+          echo "===== BUILD ERRORS ====="
+          grep -nE "error:|fatal error:|CodeSign|PhaseScriptExecution|No such module|BUILD FAILED" build/xcodebuild.log | head -80 || true
+          echo "===== LAST 80 LINES ====="
+          tail -n 80 build/xcodebuild.log || true
+
+      - name: Upload build log
+        if: failure() && steps.build.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find build/DerivedData/Build/Products -name "TorrentSearch.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "TorrentSearch.app not found"
+            find build/DerivedData/Build/Products -maxdepth 4 -type d || true
+            exit 1
+          fi
+          echo "Found app: $APP_PATH"
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          cd build
+          zip -r TorrentSearch-unsigned.ipa Payload
+          ls -lh TorrentSearch-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TorrentSearch-unsigned-ipa
+          path: build/TorrentSearch-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload app (optional)
+        uses: actions/upload-artifact@v4
+        with:
+          name: TorrentSearch-app
+          path: build/Payload/TorrentSearch.app
+          if-no-files-found: ignore
+          retention-days: 7
+
+# --- 可选：带签名构建 ---
+# 在仓库 Settings → Secrets 中配置：
+#   BUILD_CERTIFICATE_BASE64, P12_PASSWORD, KEYCHAIN_PASSWORD,
+#   BUILD_PROVISION_PROFILE_BASE64, DEVELOPMENT_TEAM
+# 然后可增加一步安装证书，并将 xcodebuild 改为：
+#   CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=... PROVISIONING_PROFILE_SPECIFIER=...
+# 当前默认不依赖 Secrets，便于侧载场景自行签名。

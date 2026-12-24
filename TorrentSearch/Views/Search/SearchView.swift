@@ -28,6 +28,8 @@ struct SearchView: View {
     /// nil = 不限
     @State private var languageFilter: String? = nil
     @State private var qualityFilter: String? = nil
+    /// 来源筛选：sourceId，nil = 不限
+    @State private var sourceFilter: String? = nil
     @State private var copiedItemId: String?
 
     /// 当前结果里出现过的语言标签（有才显示筛选）
@@ -40,6 +42,16 @@ struct SearchView: View {
         Array(Set(items.compactMap(\.quality))).sorted()
     }
 
+    /// 当前结果里出现过的来源（sourceId -> sourceName），保留首次出现顺序
+    private var availableSources: [(id: String, name: String)] {
+        var seen = Set<String>()
+        var list: [(id: String, name: String)] = []
+        for item in items where seen.insert(item.sourceId).inserted {
+            list.append((item.sourceId, item.sourceName))
+        }
+        return list
+    }
+
     /// 筛选 + 排序后的结果列表
     private var displayItems: [TorrentItem] {
         var list = items
@@ -48,6 +60,9 @@ struct SearchView: View {
         }
         if let qualityFilter {
             list = list.filter { $0.quality == qualityFilter }
+        }
+        if let sourceFilter {
+            list = list.filter { $0.sourceId == sourceFilter }
         }
         switch sortOrder {
         case .relevance:
@@ -244,6 +259,31 @@ struct SearchView: View {
                                     )
                                 }
                             }
+                            // 来源（结果中出现过且多于 1 个源才显示）
+                            if availableSources.count > 1 {
+                                Menu {
+                                    Button("全部来源") { sourceFilter = nil }
+                                    ForEach(availableSources, id: \.id) { src in
+                                        Button {
+                                            sourceFilter = src.id
+                                        } label: {
+                                            if sourceFilter == src.id {
+                                                Label(src.name, systemImage: "checkmark")
+                                            } else {
+                                                Text(src.name)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    let active = sourceFilter != nil
+                                    let name = availableSources.first { $0.id == sourceFilter }?.name
+                                    filterChip(
+                                        title: name ?? "来源",
+                                        systemImage: "square.stack.3d.up",
+                                        active: active
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -256,7 +296,7 @@ struct SearchView: View {
     private func filterAwareStatus(_ base: String) -> String {
         let filtered = displayItems.count
         let total = items.count
-        if (languageFilter != nil || qualityFilter != nil), total != filtered {
+        if (languageFilter != nil || qualityFilter != nil || sourceFilter != nil), total != filtered {
             return "\(base) · 筛选后 \(filtered) 条"
         }
         return base
@@ -298,12 +338,13 @@ struct SearchView: View {
                     .foregroundStyle(.secondary)
                 Text("没有符合筛选条件的结果")
                     .font(.headline)
-                Text("可尝试清除语言或清晰度筛选")
+                Text("可尝试清除语言、清晰度或来源筛选")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Button("清除筛选") {
                     languageFilter = nil
                     qualityFilter = nil
+                    sourceFilter = nil
                 }
                 .buttonStyle(.bordered)
             }
@@ -464,6 +505,7 @@ struct SearchView: View {
         sourceErrors = []
         languageFilter = nil
         qualityFilter = nil
+        sourceFilter = nil
         copiedItemId = nil
         settingsStore.addHistory(q)
 

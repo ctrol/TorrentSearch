@@ -26,10 +26,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Pre-build module checks (blocking)
+      - name: Pre-build checks (modules, code, bugs, version — blocking)
         run: |
-          python3 -m pip install --user --break-system-packages --quiet beautifulsoup4 || echo "bs4 unavailable, HTML simulation will be skipped"
-          python3 tools/check_modules.py
+          python3 -m pip install --user --break-system-packages --quiet beautifulsoup4 tree_sitter tree_sitter_swift || echo "some deps unavailable, partial checks"
+          python3 tools/pre_push_check.py
 
       - name: Show runner & Xcode
         run: |
