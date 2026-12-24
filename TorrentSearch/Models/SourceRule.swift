@@ -103,7 +103,7 @@ struct SourceRule: Codable {
         let title: String?
         /// 从栏目对象中取栏目标题的字段路径（如 "ht"）
         let titlePath: String?
-        /// 栏目类型："json"（可配合 scriptPattern 提取内嵌 JSON）或 "html"（CSS 选择器，App 1.1.6+）
+        /// 栏目类型："json"（可配合 scriptPattern 提取内嵌 JSON）或 "html"（CSS 选择器，App 1.1.7+）
         let type: String
         /// json：从 JSON 根定位「栏目数组」的点路径；html：条目的 CSS 选择器
         let item: String?

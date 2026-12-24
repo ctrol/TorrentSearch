@@ -202,12 +202,27 @@ final class SourceModuleLoader {
                 throw EngineError.invalidManifest(reason: "home.sections 数量需在 1...12 之间")
             }
             for section in home.sections {
-                guard section.type.lowercased() == "json" else {
-                    throw EngineError.invalidManifest(reason: "home.sections.type 目前仅支持 json")
+                let type = section.type.lowercased()
+                guard type == "json" || type == "html" else {
+                    throw EngineError.invalidManifest(reason: "home.sections.type 支持 json 或 html（App 1.1.7+）")
                 }
                 let staticTitle = section.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                guard !staticTitle.isEmpty || !(section.titlePath ?? "").isEmpty else {
-                    throw EngineError.invalidManifest(reason: "home.sections 需要 title 或 titlePath")
+                if type == "html" {
+                    // html 栏目：item 为条目 CSS 选择器，title 用静态标题
+                    guard !staticTitle.isEmpty else {
+                        throw EngineError.invalidManifest(reason: "home.sections(type=html) 需要 title")
+                    }
+                    guard let itemSelector = section.item?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !itemSelector.isEmpty else {
+                        throw EngineError.invalidManifest(reason: "home.sections(type=html) 需要 item 选择器")
+                    }
+                    guard let titleField = section.fields["title"], titleField.selector != nil else {
+                        throw EngineError.invalidManifest(reason: "home.sections(type=html) 的 title 字段需要 selector")
+                    }
+                } else {
+                    guard !staticTitle.isEmpty || !(section.titlePath ?? "").isEmpty else {
+                        throw EngineError.invalidManifest(reason: "home.sections 需要 title 或 titlePath")
+                    }
                 }
                 guard section.fields["title"] != nil else {
                     throw EngineError.invalidManifest(reason: "home.sections.fields 必须包含 title")
