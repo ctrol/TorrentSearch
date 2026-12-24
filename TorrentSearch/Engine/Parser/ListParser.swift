@@ -308,15 +308,21 @@ enum ListParser {
         let seeders = values["seeders"].flatMap { Int($0 ?? "") }
         let leechers = values["leechers"].flatMap { Int($0 ?? "") }
 
+        // 源站可选字段：language / quality（亦接受 resolution 作为清晰度别名）
+        let language = values["language"].flatMap { $0 }
+        let quality = values["quality"].flatMap { $0 } ?? values["resolution"].flatMap { $0 }
+
         return TorrentItem(
             title: title,
-            size: values["size"] ?? nil,
+            size: values["size"].flatMap { $0 },
             seeders: seeders,
             leechers: leechers,
-            magnet: values["magnet"] ?? nil,
-            detailUrl: values["detailUrl"] ?? nil,
+            magnet: values["magnet"].flatMap { $0 },
+            detailUrl: values["detailUrl"].flatMap { $0 },
             sourceId: sourceId,
-            sourceName: sourceName
+            sourceName: sourceName,
+            language: language,
+            quality: quality
         )
     }
 

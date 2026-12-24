@@ -10,6 +10,7 @@ struct HomeView: View {
     @State private var isLoading = false
     @State private var loadedAt: Date?
     @State private var toast: String?
+    @State private var homeQuery = ""
 
     var body: some View {
         NavigationStack {
@@ -44,19 +45,36 @@ struct HomeView: View {
 
     // MARK: - Search bar
 
-    /// 顶部醒目搜索入口，点击后切到搜索页并聚焦
+    /// 首页可直接输入并搜索，结果在搜索 Tab 展示
     private var prominentSearchBar: some View {
-        Button {
-            router.requestSearch(query: "")
-        } label: {
-            HStack(spacing: 10) {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                Text("搜索影视 / 磁力链接")
-                    .font(.body.weight(.medium))
                     .foregroundStyle(.white.opacity(0.95))
-                Spacer()
+                TextField(
+                    "",
+                    text: $homeQuery,
+                    prompt: Text("搜索影视 / 磁力链接").foregroundStyle(.white.opacity(0.7))
+                )
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .foregroundStyle(.white)
+                .onSubmit { submitHomeSearch() }
+                if !homeQuery.isEmpty {
+                    Button {
+                        homeQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                    .accessibilityLabel("清除")
+                }
+            }
+            Button {
+                submitHomeSearch()
+            } label: {
                 Text("搜索")
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14)
@@ -64,20 +82,27 @@ struct HomeView: View {
                     .background(.white.opacity(0.22), in: Capsule())
                     .foregroundStyle(.white)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(
-                LinearGradient(
-                    colors: [Color.accentColor, Color.accentColor.opacity(0.75)],
-                    startPoint: .leading, endPoint: .trailing
-                ),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
-            .shadow(color: Color.accentColor.opacity(0.28), radius: 8, y: 3)
+            .disabled(homeQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .opacity(homeQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+            LinearGradient(
+                colors: [Color.accentColor, Color.accentColor.opacity(0.75)],
+                startPoint: .leading, endPoint: .trailing
+            ),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .shadow(color: Color.accentColor.opacity(0.28), radius: 8, y: 3)
         .padding(.horizontal)
         .padding(.bottom, 4)
+    }
+
+    private func submitHomeSearch() {
+        let q = homeQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        router.requestSearch(query: q)
     }
 
     // MARK: - Sections

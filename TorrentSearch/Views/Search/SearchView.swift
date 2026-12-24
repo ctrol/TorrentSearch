@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SearchView: View {
     @EnvironmentObject private var sourceStore: SourceStore
@@ -24,19 +25,41 @@ struct SearchView: View {
     @State private var showErrors = false
     @State private var searchTask: Task<Void, Never>?
     @State private var sortOrder: ResultSort = .relevance
+    /// nil = 不限
+    @State private var languageFilter: String? = nil
+    @State private var qualityFilter: String? = nil
+    @State private var copiedItemId: String?
 
-    /// 排序后的结果列表
+    /// 当前结果里出现过的语言标签（有才显示筛选）
+    private var availableLanguages: [String] {
+        Array(Set(items.compactMap(\.language))).sorted()
+    }
+
+    /// 当前结果里出现过的清晰度标签
+    private var availableQualities: [String] {
+        Array(Set(items.compactMap(\.quality))).sorted()
+    }
+
+    /// 筛选 + 排序后的结果列表
     private var displayItems: [TorrentItem] {
+        var list = items
+        if let languageFilter {
+            list = list.filter { $0.language == languageFilter }
+        }
+        if let qualityFilter {
+            list = list.filter { $0.quality == qualityFilter }
+        }
         switch sortOrder {
         case .relevance:
-            return items
+            break
         case .seedersDesc:
-            return items.sorted { ($0.seeders ?? -1, $0.leechers ?? -1) > ($1.seeders ?? -1, $1.leechers ?? -1) }
+            list.sort { ($0.seeders ?? -1, $0.leechers ?? -1) > ($1.seeders ?? -1, $1.leechers ?? -1) }
         case .leechersDesc:
-            return items.sorted { ($0.leechers ?? -1, $0.seeders ?? -1) > ($1.leechers ?? -1, $1.seeders ?? -1) }
+            list.sort { ($0.leechers ?? -1, $0.seeders ?? -1) > ($1.leechers ?? -1, $1.seeders ?? -1) }
         case .sizeDesc:
-            return items.sorted { TorrentItem.sizeBytes($0.size ?? "") > TorrentItem.sizeBytes($1.size ?? "") }
+            list.sort { TorrentItem.sizeBytes($0.size ?? "") > TorrentItem.sizeBytes($1.size ?? "") }
         }
+        return list
     }
 
     var body: some View {
@@ -137,43 +160,121 @@ struct SearchView: View {
     @ViewBuilder
     private var statusBar: some View {
         if let statusMessage {
-            HStack(spacing: 10) {
-                Text(statusMessage)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Text(filterAwareStatus(statusMessage))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    if !sourceErrors.isEmpty {
+                        Button("失败详情") {
+                            showErrors = true
+                        }
+                        .font(.footnote.weight(.medium))
+                    }
+                }
                 if !items.isEmpty {
-                    Menu {
-                        ForEach(ResultSort.allCases) { option in
-                            Button {
-                                sortOrder = option
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            // 排序
+                            Menu {
+                                ForEach(ResultSort.allCases) { option in
+                                    Button {
+                                        sortOrder = option
+                                    } label: {
+                                        if option == sortOrder {
+                                            Label(option.rawValue, systemImage: "checkmark")
+                                        } else {
+                                            Text(option.rawValue)
+                                        }
+                                    }
+                                }
                             } label: {
-                                if option == sortOrder {
-                                    Label(option.rawValue, systemImage: "checkmark")
-                                } else {
-                                    Text(option.rawValue)
+                                filterChip(
+                                    title: sortOrder.rawValue,
+                                    systemImage: "arrow.up.arrow.down",
+                                    active: sortOrder != .relevance
+                                )
+                            }
+
+                            // 清晰度（结果中出现过才显示）
+                            if !availableQualities.isEmpty {
+                                Menu {
+                                    Button("全部清晰度") { qualityFilter = nil }
+                                    ForEach(availableQualities, id: \.self) { q in
+                                        Button {
+                                            qualityFilter = q
+                                        } label: {
+                                            if qualityFilter == q {
+                                                Label(q, systemImage: "checkmark")
+                                            } else {
+                                                Text(q)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    filterChip(
+                                        title: qualityFilter ?? "清晰度",
+                                        systemImage: "film",
+                                        active: qualityFilter != nil
+                                    )
+                                }
+                            }
+
+                            // 语言
+                            if !availableLanguages.isEmpty {
+                                Menu {
+                                    Button("全部语言") { languageFilter = nil }
+                                    ForEach(availableLanguages, id: \.self) { lang in
+                                        Button {
+                                            languageFilter = lang
+                                        } label: {
+                                            if languageFilter == lang {
+                                                Label(lang, systemImage: "checkmark")
+                                            } else {
+                                                Text(lang)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    filterChip(
+                                        title: languageFilter ?? "语言",
+                                        systemImage: "character.bubble",
+                                        active: languageFilter != nil
+                                    )
                                 }
                             }
                         }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.up.arrow.down")
-                            Text(sortOrder.rawValue)
-                        }
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
                     }
-                }
-                if !sourceErrors.isEmpty {
-                    Button("失败详情") {
-                        showErrors = true
-                    }
-                    .font(.footnote.weight(.medium))
                 }
             }
             .padding(.horizontal)
             .padding(.bottom, 6)
         }
+    }
+
+    private func filterAwareStatus(_ base: String) -> String {
+        let filtered = displayItems.count
+        let total = items.count
+        if (languageFilter != nil || qualityFilter != nil), total != filtered {
+            return "\(base) · 筛选后 \(filtered) 条"
+        }
+        return base
+    }
+
+    private func filterChip(title: String, systemImage: String, active: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: systemImage)
+            Text(title)
+        }
+        .font(.footnote.weight(.medium))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            (active ? Color.accentColor.opacity(0.15) : AppTheme.cardBackground),
+            in: Capsule()
+        )
+        .foregroundStyle(active ? Color.accentColor : .secondary)
     }
 
     // MARK: - Content
@@ -190,10 +291,27 @@ struct SearchView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if items.isEmpty {
             emptyState
+        } else if displayItems.isEmpty {
+            VStack(spacing: 12) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 36, weight: .light))
+                    .foregroundStyle(.secondary)
+                Text("没有符合筛选条件的结果")
+                    .font(.headline)
+                Text("可尝试清除语言或清晰度筛选")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Button("清除筛选") {
+                    languageFilter = nil
+                    qualityFilter = nil
+                }
+                .buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
                 ForEach(displayItems) { item in
-                    TorrentRow(item: item) {
+                    TorrentRow(item: item, justCopied: copiedItemId == item.id) {
                         copyMagnet(item)
                     }
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
@@ -344,6 +462,9 @@ struct SearchView: View {
         statusMessage = nil
         items = []
         sourceErrors = []
+        languageFilter = nil
+        qualityFilter = nil
+        copiedItemId = nil
         settingsStore.addHistory(q)
 
         var rules: [String: SourceRule] = [:]
@@ -425,14 +546,26 @@ struct SearchView: View {
             return
         }
         Clipboard.copy(magnet)
-        showToast("已复制磁力链接")
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        copiedItemId = item.id
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        showToast("已复制，可到 iTorrent 粘贴下载", duration: 2.4)
+
+        // 若系统已有可处理 magnet 的 App，尝试唤起（失败则静默）
+        if let url = URL(string: magnet) {
+            Task { @MainActor in
+                await UIApplication.shared.open(url, options: [:])
+            }
+        }
+        Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if copiedItemId == item.id { copiedItemId = nil }
+        }
     }
 
-    private func showToast(_ text: String) {
+    private func showToast(_ text: String, duration: Double = 1.6) {
         toast = text
         Task {
-            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
             if toast == text { toast = nil }
         }
     }
@@ -442,6 +575,7 @@ struct SearchView: View {
 
 struct TorrentRow: View {
     let item: TorrentItem
+    var justCopied: Bool = false
     let onCopy: () -> Void
 
     var body: some View {
@@ -456,6 +590,14 @@ struct TorrentRow: View {
                 if let size = item.size, !size.isEmpty {
                     metaChip(text: size, systemImage: "internaldrive",
                              foreground: .secondary, background: Color(.systemGray5))
+                }
+                if let quality = item.quality {
+                    metaChip(text: quality, systemImage: "film",
+                             foreground: .white, background: Color.blue.opacity(0.85))
+                }
+                if let language = item.language {
+                    metaChip(text: language, systemImage: "character.bubble",
+                             foreground: .white, background: Color.purple.opacity(0.85))
                 }
                 // 站点用 -1 表示未知，视为无数据
                 if let seeders = item.seeders, seeders > 0 {
@@ -477,15 +619,16 @@ struct TorrentRow: View {
 
             Button(action: onCopy) {
                 Label(
-                    item.hasMagnet ? "复制磁力" : "无磁力链接",
-                    systemImage: item.hasMagnet ? "link" : "link.badge.plus"
+                    justCopied ? "已复制" : (item.hasMagnet ? "复制磁力" : "无磁力链接"),
+                    systemImage: justCopied ? "checkmark.circle.fill" : (item.hasMagnet ? "link" : "link.badge.plus")
                 )
                 .font(.subheadline.weight(.medium))
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
-            .tint(item.hasMagnet ? .accentColor : .secondary)
+            .tint(justCopied ? .green : (item.hasMagnet ? .accentColor : .secondary))
             .disabled(!item.hasMagnet)
+            .animation(.easeInOut(duration: 0.2), value: justCopied)
         }
         .padding(14)
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
