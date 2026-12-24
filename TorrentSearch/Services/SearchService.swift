@@ -246,7 +246,9 @@ actor SearchService {
                                 source: source
                             )
                             let text = try ListParser.decode(response.data, encodingName: encodingName)
-                            let magnet = MagnetResolver.extractMagnet(from: text, config: resolve)
+                            guard let magnet = MagnetResolver.extractMagnet(from: text, config: resolve) else {
+                                return (url, nil)
+                            }
                             await MagnetResolveCache.shared.set(url, magnet: magnet)
                             return (url, magnet)
                         } catch {
