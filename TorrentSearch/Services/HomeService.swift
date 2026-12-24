@@ -123,6 +123,8 @@ actor HomeService {
                 return HomeFetchOutcome(groups: groups, failureMessage: nil)
             } catch {
                 lastError = error
+                // 任务已被取消（用户切换页面等）：立即停止重试，由调用方丢弃结果
+                if Task.isCancelled { break }
                 if attempt < maxAttempts {
                     try? await Task.sleep(nanoseconds: UInt64(attempt) * 800_000_000)
                 }

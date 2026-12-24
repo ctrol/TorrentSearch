@@ -27,6 +27,9 @@ extension View {
 struct ToastModifier: ViewModifier {
     @Binding var message: String?
 
+    /// toast 自动消失时长
+    private let autoDismissAfter: UInt64 = 6_000_000_000
+
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
             if let message {
@@ -40,9 +43,23 @@ struct ToastModifier: ViewModifier {
                     .padding(.bottom, 28)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .accessibilityAddTraits(.updatesFrequently)
+                    .accessibilityHint("点按可关闭提示")
+                    .onTapGesture { dismiss() }
+                    // 自动消失：消息变化（含由 nil 变有值）时重新计时；task(id:) 在变化时自动取消旧计时
+                    .task(id: message) {
+                        try? await Task.sleep(nanoseconds: autoDismissAfter)
+                        dismiss()
+                    }
             }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: message)
+    }
+
+    private func dismiss() {
+        guard message != nil else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            message = nil
+        }
     }
 }
 

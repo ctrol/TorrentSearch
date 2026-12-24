@@ -219,6 +219,8 @@ struct HomeView: View {
         isLoading = true
         defer { isLoading = false }
         let result = await HomeService.shared.fetchHome(sources: sources, rules: rules)
+        // 加载中途切换页面会取消本任务：丢弃结果，不更新状态、不弹提示
+        guard !Task.isCancelled else { return }
         if result.groups.isEmpty, !groups.isEmpty {
             // 刷新失败但已有内容：保留旧内容，仅提示刷新失败
             diagnostics = result.diagnostics

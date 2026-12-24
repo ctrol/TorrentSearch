@@ -225,6 +225,12 @@ def check_function_consistency():
         ("magnetResolve: SearchService 第三跳接入", "resolveMagnets" in svc and "MagnetResolveCache" in svc),
         ("magnetResolve: MagnetResolver 提取与缓存", "extractMagnet" in resolver and "MagnetResolveCache" in resolver),
         ("magnetResolve: SourceModuleLoader 校验", "magnetResolve" in loader),
+        ("Toast 自动消失 + 点按关闭",
+            "task(id: message)" in (SRC / "Utilities/Theme.swift").read_text()
+            and "onTapGesture" in (SRC / "Utilities/Theme.swift").read_text()),
+        ("首页取消感知（切页不弹错）",
+            "Task.isCancelled" in (SRC / "Views/Home/HomeView.swift").read_text()
+            and "Task.isCancelled" in (SRC / "Services/HomeService.swift").read_text()),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)
