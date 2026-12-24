@@ -178,6 +178,40 @@ enum ListParser {
         return try target.attr(attr)
     }
 
+    /// 对一组字段声明执行 HTML 元素取值（selector/attr）+ transforms；供 HomeParser 复用
+    static func renderHTMLFields(
+        _ fields: [String: SourceRule.FieldConfig],
+        of el: Element,
+        baseURL: URL,
+        sourceId: String
+    ) -> [String: String?] {
+        var values: [String: String?] = [:]
+        for (field, config) in fields {
+            guard config.selector != nil else { values[field] = nil; continue }
+            do {
+                guard let raw = try extractHTMLField(el, config: config) else {
+                    values[field] = nil
+                    continue
+                }
+                let transforms = try DefaultTransformRegistry.shared.makeTransforms(from: config.transforms)
+                let context = TransformContext(
+                    sourceId: sourceId,
+                    field: field,
+                    baseURL: baseURL,
+                    originalValue: raw
+                )
+                values[field] = try TransformPipeline.run(
+                    transforms: transforms,
+                    initialValue: raw,
+                    context: context
+                )
+            } catch {
+                values[field] = nil
+            }
+        }
+        return values
+    }
+
     // MARK: - JSON
 
     private static func parseJSON(

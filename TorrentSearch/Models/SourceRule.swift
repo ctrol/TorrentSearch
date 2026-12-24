@@ -103,19 +103,19 @@ struct SourceRule: Codable {
         let title: String?
         /// 从栏目对象中取栏目标题的字段路径（如 "ht"）
         let titlePath: String?
-        /// 当前仅支持 "json"（可配合 scriptPattern 提取内嵌 JSON）
+        /// 栏目类型："json"（可配合 scriptPattern 提取内嵌 JSON）或 "html"（CSS 选择器，App 1.1.6+）
         let type: String
-        /// 从 HTML 内嵌脚本提取 JSON 的正则（第 1 捕获组）
-        let scriptPattern: String?
-        /// 从提取的 JSON 根定位「栏目数组」的点路径，缺省为根本身
+        /// json：从 JSON 根定位「栏目数组」的点路径；html：条目的 CSS 选择器
         let item: String?
-        /// 栏目对象内到列式数据的点路径，缺省为栏目对象本身
+        /// 从 HTML 内嵌脚本提取 JSON 的正则（第 1 捕获组），仅 type=json
+        let scriptPattern: String?
+        /// 栏目对象内到列式数据的点路径，缺省为栏目对象本身（仅 type=json）
         let rowItem: String?
-        /// 行字段定义（title 必需；note/score/dir/hid 等自由命名）
+        /// 行字段定义（title 必需；note/score/dir/hid 等自由命名；json 用 path，html 用 selector+attr）
         let fields: [String: FieldConfig]
-        /// 海报地址模板，用行字段渲染，如 "https://img.example.com/img/{dir}/{hid}/256"
+        /// 海报地址模板，用行字段渲染；未声明时回退到 poster 字段
         let posterTemplate: String?
-        /// 影片页地址模板（当前版本用于展示，不自动抓取）
+        /// 影片页地址模板；未声明时回退到 link / detailUrl 字段
         let detailUrlTemplate: String?
         /// 每个栏目最多展示多少条，默认 12
         let maxItems: Int?

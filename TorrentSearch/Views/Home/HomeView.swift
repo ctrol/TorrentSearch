@@ -194,16 +194,23 @@ struct HomeView: View {
         isLoading = true
         defer { isLoading = false }
         let result = await HomeService.shared.fetchHome(sources: sources, rules: rules)
-        groups = result.groups
-        diagnostics = result.diagnostics
-        loadedAt = Date()
-        // 成功拿到内容后必须清除历史 toast，避免「有内容还报错」的残留提示
-        if result.groups.isEmpty {
-            toast = result.diagnostics.isEmpty
-                ? "未能获取推荐内容，请检查源是否可用或已登录"
-                : "未能获取推荐内容：\(result.diagnostics.joined(separator: "；"))"
+        if result.groups.isEmpty, !groups.isEmpty {
+            // 刷新失败但已有内容：保留旧内容，仅提示刷新失败
+            diagnostics = result.diagnostics
+            toast = "刷新推荐失败，已保留上次内容"
+                + (result.diagnostics.isEmpty ? "" : "：\(result.diagnostics.joined(separator: "；"))")
         } else {
-            toast = nil
+            groups = result.groups
+            diagnostics = result.diagnostics
+            loadedAt = Date()
+            // 成功拿到内容后必须清除历史 toast，避免「有内容还报错」的残留提示
+            if result.groups.isEmpty {
+                toast = result.diagnostics.isEmpty
+                    ? "未能获取推荐内容，请检查源是否可用或已登录"
+                    : "未能获取推荐内容：\(result.diagnostics.joined(separator: "；"))"
+            } else {
+                toast = nil
+            }
         }
     }
 }

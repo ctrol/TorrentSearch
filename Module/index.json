@@ -4,22 +4,22 @@
     {
       "id": "cilixiong",
       "name": "磁力熊",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "api": 1,
-      "description": "磁力熊（cilixiong.org）站源模块，遵循站源模块规范 v1",
-      "minAppVersion": "1.0.0",
-      "file": "cilixiong-1.0.0.zip",
-      "sha256": "107e2d7e604f3c223ff30846c258538460a1fb25bb925300d0fc308a02868cc2"
+      "description": "磁力熊（cilixiong.org）站源模块 · 搜索 + 详情展开 + 首页推荐（封面/榜单）",
+      "minAppVersion": "1.1.6",
+      "file": "cilixiong-1.1.0.zip",
+      "sha256": "2e07a1ef009332ec7deb2c4fd26dfc5e533980978db24c3414c9a9e5165ea32b"
     },
     {
       "id": "heikediguo",
       "name": "黑客帝国",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "api": 2,
-      "description": "黑客帝国.com · api=2 PoW 握手 + 站点登录 + 5 域名镜像故障转移 + 首页推荐",
+      "description": "黑客帝国.com · api=2 PoW 握手 + 站点登录 + 5 域名镜像故障转移 + 首页推荐（海报 URL 修正）",
       "minAppVersion": "1.1.4",
-      "file": "heikediguo-1.0.2.zip",
-      "sha256": "fd4fb29e6f0452f9aecb6415f62cd88b68be9f336bd518d81aef95abb532838d"
+      "file": "heikediguo-1.0.3.zip",
+      "sha256": "32ee0852d1b3d86d90c1c9b7c9572ace067521844b021d16c283cf892c0cb281"
     }
   ]
 }

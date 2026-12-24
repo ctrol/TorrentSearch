@@ -56,38 +56,80 @@ actor HomeService {
         rule: SourceRule
     ) async -> HomeFetchOutcome {
         guard let home = rule.home else { return HomeFetchOutcome(groups: [], failureMessage: nil) }
-        do {
-            let urlString = try homeURL(for: home, rule: rule, source: source)
-            let response: SourceHTTPClient.Response
-            if rule.api >= 2 {
-                response = try await handshake.request(
-                    method: "GET",
-                    urlString: urlString,
-                    headers: rule.search.headers,
-                    body: nil,
-                    contentType: nil,
+        // 网络类错误最多重试 2 次（指数退避），缓解偶发的 TLS/连接抖动
+        let maxAttempts = 3
+        var lastError: Error?
+        for attempt in 1...maxAttempts {
+            do {
+                let urlString = try homeURL(for: home, rule: rule, source: source)
+                let response: SourceHTTPClient.Response
+                if rule.api >= 2 {
+                    response = try await handshake.request(
+                        method: "GET",
+                        urlString: urlString,
+                        headers: rule.search.headers,
+                        body: nil,
+                        contentType: nil,
+                        rule: rule,
+                        source: source
+                    )
+                } else {
+                    response = try await client.get(
+                        urlString: urlString,
+                        headers: rule.search.headers,
+                        allowedHosts: source.manifest.hosts,
+                        sourceId: source.manifest.id
+                    )
+                }
+                let groups = try HomeParser.parse(
+                    data: response.data,
                     rule: rule,
-                    source: source
+                    siteURL: response.url,
+                    sourceId: source.manifest.id,
+                    sourceName: source.manifest.name
                 )
-            } else {
-                response = try await client.get(
-                    urlString: urlString,
-                    headers: rule.search.headers,
-                    allowedHosts: source.manifest.hosts,
-                    sourceId: source.manifest.id
-                )
+                if groups.isEmpty {
+                    // 站点可达但没解析出栏目：视为失败，可重试（可能是握手页/限流页）
+                    throw EngineError.parseNoItems(
+                        sourceId: source.manifest.id,
+                        detail: "首页未解析出栏目"
+                    )
+                }
+                return HomeFetchOutcome(groups: groups, failureMessage: nil)
+            } catch {
+                lastError = error
+                if attempt < maxAttempts {
+                    try? await Task.sleep(nanoseconds: UInt64(attempt) * 800_000_000)
+                }
             }
-            let groups = try HomeParser.parse(
-                data: response.data,
-                rule: rule,
-                siteURL: response.url,
-                sourceId: source.manifest.id,
-                sourceName: source.manifest.name
-            )
-            return HomeFetchOutcome(groups: groups, failureMessage: nil)
-        } catch {
-            return HomeFetchOutcome(groups: [], failureMessage: error.localizedDescription)
         }
+        return HomeFetchOutcome(groups: [], failureMessage: Self.friendlyMessage(lastError))
+    }
+
+    /// 把底层错误映射成用户可读的诊断文案
+    private static func friendlyMessage(_ error: Error?) -> String {
+        guard let error else { return "未知错误" }
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .secureConnectionFailed:
+                return "安全连接失败（HTTPS 握手失败，站点或网络异常）"
+            case .serverCertificateUntrusted:
+                return "服务器证书不受信任"
+            case .timedOut:
+                return "连接超时"
+            case .cannotConnectToHost, .cannotFindHost:
+                return "无法连接服务器（域名或网络异常）"
+            case .networkConnectionLost:
+                return "网络连接中断"
+            case .cancelled:
+                return "请求已取消"
+            case .notConnectedToInternet:
+                return "设备未联网"
+            default:
+                return urlError.localizedDescription
+            }
+        }
+        return error.localizedDescription
     }
 
     /// 解析首页地址：绝对 URL 或相对 search.url 站点的路径，必须 HTTPS 且在 hosts 白名单内

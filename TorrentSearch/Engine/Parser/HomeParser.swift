@@ -1,4 +1,5 @@
 import Foundation
+import SwiftSoup
 
 /// 首页推荐条目
 struct HomeItem: Identifiable, Hashable {
@@ -55,15 +56,63 @@ enum HomeParser {
 
     // MARK: - Section
 
-    /// 解析一个 section 声明；根为数组且声明了 titlePath 时，每个元素展开为独立栏目
+    /// 解析一个 section 声明；json 根为数组且声明了 titlePath 时，每个元素展开为独立栏目
     private static func parseSection(
         _ section: SourceRule.HomeSectionConfig,
         text: String,
         siteURL: URL,
         sourceId: String
     ) -> [(title: String?, items: [HomeItem])]? {
-        guard section.type.lowercased() == "json" else { return nil }
+        switch section.type.lowercased() {
+        case "html":
+            return parseHTMLSection(section, text: text, siteURL: siteURL, sourceId: sourceId)
+        case "json":
+            return parseJSONSection(section, text: text, siteURL: siteURL, sourceId: sourceId)
+        default:
+            return nil
+        }
+    }
 
+    // MARK: - HTML section
+
+    /// html 栏目：section.item 为条目 CSS 选择器，字段用 selector/attr（+ transforms）提取
+    private static func parseHTMLSection(
+        _ section: SourceRule.HomeSectionConfig,
+        text: String,
+        siteURL: URL,
+        sourceId: String
+    ) -> [(title: String?, items: [HomeItem])]? {
+        guard let itemSelector = section.item?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !itemSelector.isEmpty else { return nil }
+        guard let doc = try? SwiftSoup.parse(text, siteURL.absoluteString),
+              let elements = try? doc.select(itemSelector), !elements.isEmpty() else { return nil }
+
+        let maxItems = min(max(1, section.maxItems ?? 12), 30)
+        var items: [HomeItem] = []
+        for el in elements.array() {
+            let values = ListParser.renderHTMLFields(
+                section.fields,
+                of: el,
+                baseURL: siteURL,
+                sourceId: sourceId
+            )
+            if let item = makeItem(values: values, section: section, sourceId: sourceId) {
+                items.append(item)
+            }
+            if items.count >= maxItems { break }
+        }
+        guard !items.isEmpty else { return nil }
+        return [(title: section.title?.trimmingCharacters(in: .whitespacesAndNewlines), items: items)]
+    }
+
+    // MARK: - JSON section
+
+    private static func parseJSONSection(
+        _ section: SourceRule.HomeSectionConfig,
+        text: String,
+        siteURL: URL,
+        sourceId: String
+    ) -> [(title: String?, items: [HomeItem])]? {
         // scriptPattern 优先：从内嵌脚本提取 JSON 片段
         let jsonData: Data
         if let pattern = section.scriptPattern, !pattern.isEmpty {
@@ -113,7 +162,13 @@ enum HomeParser {
 
             var items: [HomeItem] = []
             for row in rows {
-                if let item = buildItem(row, section: section, siteURL: siteURL, sourceId: sourceId) {
+                let values = ListParser.renderFields(
+                    section.fields,
+                    rawValueAt: { path in ListParser.value(at: path, in: row) },
+                    baseURL: siteURL,
+                    sourceId: sourceId
+                )
+                if let item = makeItem(values: values, section: section, sourceId: sourceId) {
                     items.append(item)
                 }
                 if items.count >= maxItems { break }
@@ -137,18 +192,12 @@ enum HomeParser {
         }
     }
 
-    private static func buildItem(
-        _ row: [String: Any],
+    /// 用渲染后的字段值组装 HomeItem；评分统一格式化（如 8.699999999999999 → 8.7）
+    private static func makeItem(
+        values: [String: String?],
         section: SourceRule.HomeSectionConfig,
-        siteURL: URL,
         sourceId: String
     ) -> HomeItem? {
-        let values = ListParser.renderFields(
-            section.fields,
-            rawValueAt: { path in ListParser.value(at: path, in: row) },
-            baseURL: siteURL,
-            sourceId: sourceId
-        )
         guard let title = values["title"] ?? nil, !title.isEmpty else { return nil }
 
         func render(_ template: String?) -> URL? {
@@ -162,14 +211,29 @@ enum HomeParser {
             return URL(string: rendered)
         }
 
-        let identifier = values["hid"] ?? nil
+        let identifier = values["hid"] ?? values["link"] ?? nil
+        // 海报/详情地址：优先模板渲染；未声明模板时回退到字段（html 栏目海报常直接来自字段）
+        let posterURL = render(section.posterTemplate)
+            ?? (values["poster"] ?? nil).flatMap { $0.isEmpty ? nil : URL(string: $0) }
+        let detailURL = render(section.detailUrlTemplate)
+            ?? (values["link"] ?? values["detailUrl"] ?? nil).flatMap { $0.isEmpty ? nil : URL(string: $0) }
         return HomeItem(
             id: "\(sourceId)-\(title)-\(identifier ?? UUID().uuidString)",
             title: title,
-            posterURL: render(section.posterTemplate),
-            detailURL: render(section.detailUrlTemplate),
+            posterURL: posterURL,
+            detailURL: detailURL,
             note: values["note"] ?? nil,
-            score: values["score"] ?? nil
+            score: Self.normalizedScore(values["score"])
         )
+    }
+
+    /// 评分格式化：纯数值保留 1 位小数（去除浮点尾差），非数值原样返回
+    private static func normalizedScore(_ raw: String?) -> String? {
+        guard var score = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !score.isEmpty else { return nil }
+        if let value = Double(score), value > 0 {
+            score = String(format: "%.1f", value)
+        }
+        return score
     }
 }
