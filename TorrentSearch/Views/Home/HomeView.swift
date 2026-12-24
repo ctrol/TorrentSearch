@@ -6,6 +6,7 @@ struct HomeView: View {
     @EnvironmentObject private var router: AppRouter
 
     @State private var groups: [HomeSectionGroup] = []
+    @State private var diagnostics: [String] = []
     @State private var isLoading = false
     @State private var loadedAt: Date?
     @State private var toast: String?
@@ -35,23 +36,73 @@ struct HomeView: View {
                     .accessibilityLabel("刷新推荐")
                 }
             }
-            .searchShortcutBar { query in
-                router.requestSearch(query: query)
-            }
             .task { await load(force: false) }
             .refreshable { await load(force: true) }
             .toast($toast)
         }
     }
 
+    // MARK: - Search bar
+
+    /// 顶部醒目搜索入口，点击后切到搜索页并聚焦
+    private var prominentSearchBar: some View {
+        Button {
+            router.requestSearch(query: "")
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                Text("搜索影视 / 磁力链接")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.95))
+                Spacer()
+                Text("搜索")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(.white.opacity(0.22), in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(
+                LinearGradient(
+                    colors: [Color.accentColor, Color.accentColor.opacity(0.75)],
+                    startPoint: .leading, endPoint: .trailing
+                ),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .shadow(color: Color.accentColor.opacity(0.28), radius: 8, y: 3)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal)
+        .padding(.bottom, 4)
+    }
+
     // MARK: - Sections
 
     private var sectionsList: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
+            LazyVStack(alignment: .leading, spacing: 22) {
+                prominentSearchBar
+
                 ForEach(groups) { group in
                     sectionView(group)
                 }
+
+                if !diagnostics.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(diagnostics, id: \.self) { line in
+                            Text(line)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                }
+
                 if let loadedAt {
                     Text("更新于 \(loadedAt.formatted(date: .omitted, time: .shortened))")
                         .font(.caption2)
@@ -59,7 +110,7 @@ struct HomeView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, 10)
         }
     }
 
@@ -77,6 +128,9 @@ struct HomeView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                Text("\(group.items.count) 部")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
             .padding(.horizontal)
 
@@ -95,19 +149,29 @@ struct HomeView: View {
 
     private var emptyState: some View {
         VStack(spacing: 14) {
+            prominentSearchBar
+
+            Spacer()
             Image(systemName: "film.stack")
                 .font(.system(size: 44))
                 .foregroundStyle(.secondary)
             Text("暂无推荐内容")
                 .font(.headline)
-            Text("导入支持首页推荐的站源后，这里会展示最新影视与海报。\n点击海报即可直接搜索磁力。")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("去源管理看看") {
-                router.requestSearch(query: "")
+            if diagnostics.isEmpty {
+                Text("导入支持首页推荐的站源后，这里会展示最新影视与海报。\n点击海报即可直接搜索磁力。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(diagnostics, id: \.self) { line in
+                        Text(line)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
-            .buttonStyle(.bordered)
+            Spacer()
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -120,7 +184,7 @@ struct HomeView: View {
             return
         }
         let sources = sourceStore.enabledSources
-        guard !sources.isEmpty else { groups = []; loadedAt = Date(); return }
+        guard !sources.isEmpty else { groups = []; diagnostics = []; loadedAt = Date(); return }
         var rules: [String: SourceRule] = [:]
         for source in sources {
             if let rule = try? sourceStore.rule(for: source) {
@@ -131,38 +195,15 @@ struct HomeView: View {
         defer { isLoading = false }
         let result = await HomeService.shared.fetchHome(sources: sources, rules: rules)
         groups = result.groups
+        diagnostics = result.diagnostics
         loadedAt = Date()
+        // 成功拿到内容后必须清除历史 toast，避免「有内容还报错」的残留提示
         if result.groups.isEmpty {
-            toast = "未能获取推荐内容，请检查源是否可用或已登录"
-        }
-    }
-}
-
-/// 顶部直达搜索的快捷栏
-private extension View {
-    func searchShortcutBar(_ action: @escaping (String) -> Void) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            Button {
-                action("")
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    Text("搜索影视 / 磁力")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 11)
-                .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(AppTheme.subtleBorder, lineWidth: 1)
-                )
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial)
+            toast = result.diagnostics.isEmpty
+                ? "未能获取推荐内容，请检查源是否可用或已登录"
+                : "未能获取推荐内容：\(result.diagnostics.joined(separator: "；"))"
+        } else {
+            toast = nil
         }
     }
 }
@@ -173,6 +214,9 @@ struct PosterCard: View {
     let onTap: () -> Void
 
     @State private var failed = false
+
+    private var cardWidth: CGFloat { 118 }
+    private var posterHeight: CGFloat { 164 }
 
     var body: some View {
         Button(action: onTap) {
@@ -187,6 +231,8 @@ struct PosterCard: View {
                                 image
                                     .resizable()
                                     .aspectRatio(contentMode: .fill)
+                            case .failure:
+                                placeholder.onAppear { failed = true }
                             default:
                                 placeholder
                             }
@@ -195,25 +241,25 @@ struct PosterCard: View {
                         placeholder
                     }
                 }
-                .frame(width: 104, height: 148)
+                .frame(width: cardWidth, height: posterHeight)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(alignment: .topTrailing) {
                     if let score = item.score, !score.isEmpty, score != "0" {
                         Text(score)
                             .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(.yellow.opacity(0.9), in: Capsule())
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.yellow.opacity(0.92), in: Capsule())
                             .foregroundStyle(.black)
-                            .padding(4)
+                            .padding(5)
                     }
                 }
 
                 Text(item.title)
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                    .frame(width: 104, alignment: .leading)
+                    .frame(width: cardWidth, alignment: .leading)
                     .foregroundStyle(.primary)
 
                 if let note = item.note, !note.isEmpty {
@@ -221,7 +267,7 @@ struct PosterCard: View {
                         .font(.caption2)
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
-                        .frame(width: 104, alignment: .leading)
+                        .frame(width: cardWidth, alignment: .leading)
                 }
             }
         }
@@ -229,13 +275,22 @@ struct PosterCard: View {
     }
 
     private var placeholder: some View {
-        VStack(spacing: 6) {
-            Text(String(item.title.prefix(1)))
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(.secondary)
-            Image(systemName: "film")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+        ZStack {
+            LinearGradient(
+                colors: [Color.accentColor.opacity(0.16), Color.accentColor.opacity(0.05)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            VStack(spacing: 8) {
+                Text(String(item.title.prefix(1)))
+                    .font(.system(size: 40, weight: .bold))
+                    .foregroundStyle(Color.accentColor.opacity(0.65))
+                Text(item.title)
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

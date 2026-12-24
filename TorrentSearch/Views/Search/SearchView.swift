@@ -5,6 +5,15 @@ struct SearchView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var router: AppRouter
 
+    /// 结果排序方式
+    enum ResultSort: String, CaseIterable, Identifiable {
+        case relevance = "默认排序"
+        case seedersDesc = "做种最多优先"
+        case leechersDesc = "下载最多优先"
+        case sizeDesc = "体积最大优先"
+        var id: String { rawValue }
+    }
+
     @State private var query = ""
     @State private var items: [TorrentItem] = []
     @State private var sourceErrors: [SourceSearchResult] = []
@@ -14,6 +23,21 @@ struct SearchView: View {
     @State private var showHistory = false
     @State private var showErrors = false
     @State private var searchTask: Task<Void, Never>?
+    @State private var sortOrder: ResultSort = .relevance
+
+    /// 排序后的结果列表
+    private var displayItems: [TorrentItem] {
+        switch sortOrder {
+        case .relevance:
+            return items
+        case .seedersDesc:
+            return items.sorted { ($0.seeders ?? -1, $0.leechers ?? -1) > ($1.seeders ?? -1, $1.leechers ?? -1) }
+        case .leechersDesc:
+            return items.sorted { ($0.leechers ?? -1, $0.seeders ?? -1) > ($1.leechers ?? -1, $1.seeders ?? -1) }
+        case .sizeDesc:
+            return items.sorted { TorrentItem.sizeBytes($0.size ?? "") > TorrentItem.sizeBytes($1.size ?? "") }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -113,11 +137,33 @@ struct SearchView: View {
     @ViewBuilder
     private var statusBar: some View {
         if let statusMessage {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Text(statusMessage)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 8)
+                if !items.isEmpty {
+                    Menu {
+                        ForEach(ResultSort.allCases) { option in
+                            Button {
+                                sortOrder = option
+                            } label: {
+                                if option == sortOrder {
+                                    Label(option.rawValue, systemImage: "checkmark")
+                                } else {
+                                    Text(option.rawValue)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.up.arrow.down")
+                            Text(sortOrder.rawValue)
+                        }
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                    }
+                }
                 if !sourceErrors.isEmpty {
                     Button("失败详情") {
                         showErrors = true
@@ -146,7 +192,7 @@ struct SearchView: View {
             emptyState
         } else {
             List {
-                ForEach(items) { item in
+                ForEach(displayItems) { item in
                     TorrentRow(item: item) {
                         copyMagnet(item)
                     }
@@ -406,11 +452,19 @@ struct TorrentRow: View {
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 8) {
-                if !item.metaLine.isEmpty {
-                    Text(item.metaLine)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                if let size = item.size, !size.isEmpty {
+                    metaChip(text: size, systemImage: "internaldrive",
+                             foreground: .secondary, background: Color(.systemGray5))
+                }
+                // 站点用 -1 表示未知，视为无数据
+                if let seeders = item.seeders, seeders > 0 {
+                    metaChip(text: "做种 \(seeders)", systemImage: "arrow.up.circle.fill",
+                             foreground: .white, background: Color.green)
+                }
+                if let leechers = item.leechers, leechers > 0 {
+                    metaChip(text: "下载 \(leechers)", systemImage: "arrow.down.circle.fill",
+                             foreground: .white, background: Color.orange)
                 }
                 Text(item.sourceName)
                     .font(.caption2.weight(.medium))
@@ -439,5 +493,23 @@ struct TorrentRow: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(AppTheme.subtleBorder, lineWidth: 1)
         )
+    }
+
+    private func metaChip(
+        text: String,
+        systemImage: String,
+        foreground: Color,
+        background: Color
+    ) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: systemImage)
+                .font(.caption2)
+            Text(text)
+                .font(.caption.weight(.semibold))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(background, in: Capsule())
+        .foregroundStyle(foreground)
     }
 }

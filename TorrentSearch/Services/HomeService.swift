@@ -18,30 +18,38 @@ actor HomeService {
         rules: [String: SourceRule]
     ) async -> HomeFetchResult {
         var diagnostics: [String] = []
-        let groups = await withTaskGroup(of: [HomeSectionGroup]?.self) { group in
+        let collected = await withTaskGroup(of: (String, [HomeSectionGroup]?).self) { group in
             for source in sources {
                 guard let rule = rules[source.manifest.id],
                       let home = rule.home,
                       home.enabled != false,
                       !home.sections.isEmpty else { continue }
                 group.addTask {
-                    await self.fetchOne(source: source, rule: rule)
+                    let result = await self.fetchOne(source: source, rule: rule)
+                    return (source.manifest.name, result)
                 }
             }
-            var collected: [HomeSectionGroup] = []
-            for await result in group {
-                if let g = result { collected.append(contentsOf: g) }
+            var groups: [HomeSectionGroup] = []
+            var failures: [String] = []
+            for await (name, result) in group {
+                switch result {
+                case .success(let g):
+                    groups.append(contentsOf: g)
+                case .failure(let error):
+                    failures.append("\(name)：\(error.localizedDescription)")
+                }
             }
-            return collected
+            diagnostics = failures
+            return groups
         }
-        return HomeFetchResult(groups: groups, diagnostics: [])
+        return HomeFetchResult(groups: collected, diagnostics: diagnostics)
     }
 
     private func fetchOne(
         source: InstalledSource,
         rule: SourceRule
-    ) async -> [HomeSectionGroup]? {
-        guard let home = rule.home else { return nil }
+    ) async -> Result<[HomeSectionGroup], Error> {
+        guard let home = rule.home else { return .success([]) }
         do {
             let urlString = try homeURL(for: home, rule: rule, source: source)
             let response: SourceHTTPClient.Response
@@ -63,15 +71,16 @@ actor HomeService {
                     sourceId: source.manifest.id
                 )
             }
-            return try HomeParser.parse(
+            let groups = try HomeParser.parse(
                 data: response.data,
                 rule: rule,
                 siteURL: response.url,
                 sourceId: source.manifest.id,
                 sourceName: source.manifest.name
             )
+            return .success(groups)
         } catch {
-            return nil
+            return .failure(error)
         }
     }
 

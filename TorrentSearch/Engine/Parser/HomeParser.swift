@@ -34,32 +34,34 @@ enum HomeParser {
 
         var groups: [HomeSectionGroup] = []
         for (index, section) in home.sections.prefix(maxSections).enumerated() {
-            guard let items = parseSection(section, text: text, siteURL: siteURL, sourceId: sourceId) else {
-                continue
-            }
-            guard !items.isEmpty else { continue }
-            let title = section.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            groups.append(
-                HomeSectionGroup(
-                    id: "\(sourceId)-\(index)-\(title)",
-                    sourceId: sourceId,
-                    sourceName: sourceName,
-                    title: title.isEmpty ? "推荐" : title,
-                    items: items
+            let parsed = parseSection(section, text: text, siteURL: siteURL, sourceId: sourceId) ?? []
+            for (subIndex, entry) in parsed.enumerated() {
+                guard !entry.items.isEmpty else { continue }
+                let fallbackTitle = section.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let title = entry.title ?? fallbackTitle
+                groups.append(
+                    HomeSectionGroup(
+                        id: "\(sourceId)-\(index)-\(subIndex)-\(title)",
+                        sourceId: sourceId,
+                        sourceName: sourceName,
+                        title: title.isEmpty ? "推荐" : title,
+                        items: entry.items
+                    )
                 )
-            )
+            }
         }
         return groups
     }
 
     // MARK: - Section
 
+    /// 解析一个 section 声明；根为数组且声明了 titlePath 时，每个元素展开为独立栏目
     private static func parseSection(
         _ section: SourceRule.HomeSectionConfig,
         text: String,
         siteURL: URL,
         sourceId: String
-    ) -> [HomeItem]? {
+    ) -> [(title: String?, items: [HomeItem])]? {
         guard section.type.lowercased() == "json" else { return nil }
 
         // scriptPattern 优先：从内嵌脚本提取 JSON 片段
@@ -91,19 +93,35 @@ enum HomeParser {
         }
         guard !sections.isEmpty else { return nil }
 
+        let titlePath = section.titlePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let maxItems = min(max(1, section.maxItems ?? 12), 30)
-        var items: [HomeItem] = []
+        var entries: [(title: String?, items: [HomeItem])] = []
+
         for element in sections {
-            let rows = rows(of: element, rowItem: section.rowItem ?? "")
+            var rows = rows(of: element, rowItem: section.rowItem ?? "")
+            // titlePath 指向栏目元素自身的标题字段（如 "ht"），先把列式行中误带的标题字段剔除
+            var elementTitle: String?
+            if !titlePath.isEmpty, let raw = ListParser.value(at: titlePath, in: element) {
+                elementTitle = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if rows.count == 1, !titlePath.isEmpty {
+                elementTitle = rows[0][titlePath] as? String
+            }
+            // 元素里的标题字段是标量，列式转行时会被复制到每行；过滤掉避免污染
+            if !titlePath.isEmpty {
+                rows = rows.map { $0.filter { $0.key != titlePath } }
+            }
+
+            var items: [HomeItem] = []
             for row in rows {
                 if let item = buildItem(row, section: section, siteURL: siteURL, sourceId: sourceId) {
                     items.append(item)
                 }
                 if items.count >= maxItems { break }
             }
-            if items.count >= maxItems { break }
+            guard !items.isEmpty else { continue }
+            entries.append((title: elementTitle, items: items))
         }
-        return items
+        return entries.isEmpty ? nil : entries
     }
 
     /// 从栏目对象取行数据：列式对象按索引 zip；rowItem 指定嵌套路径
