@@ -19,7 +19,7 @@ actor HomeService {
     ) async -> HomeFetchResult {
         var diagnostics: [String] = []
         let collected = await withTaskGroup(
-            of: (String, Result<[HomeSectionGroup], Error>).self
+            of: (String, HomeFetchOutcome).self
         ) { group in
             for source in sources {
                 guard let rule = rules[source.manifest.id],
@@ -27,18 +27,16 @@ actor HomeService {
                       home.enabled != false,
                       !home.sections.isEmpty else { continue }
                 group.addTask {
-                    let result = await self.fetchOne(source: source, rule: rule)
-                    return (source.manifest.name, result)
+                    let outcome = await self.fetchOne(source: source, rule: rule)
+                    return (source.manifest.name, outcome)
                 }
             }
             var groups: [HomeSectionGroup] = []
             var failures: [String] = []
-            for await (name, result) in group {
-                switch result {
-                case .success(let g):
-                    groups.append(contentsOf: g)
-                case .failure(let error):
-                    failures.append("\(name)：\(error.localizedDescription)")
+            for await (name, outcome) in group {
+                groups.append(contentsOf: outcome.groups)
+                if let failure = outcome.failureMessage {
+                    failures.append("\(name)：\(failure)")
                 }
             }
             diagnostics = failures
@@ -47,11 +45,17 @@ actor HomeService {
         return HomeFetchResult(groups: collected, diagnostics: diagnostics)
     }
 
+    /// 单个源的抓取结果：成功带栏目，失败带诊断文案
+    private struct HomeFetchOutcome {
+        let groups: [HomeSectionGroup]
+        let failureMessage: String?
+    }
+
     private func fetchOne(
         source: InstalledSource,
         rule: SourceRule
-    ) async -> Result<[HomeSectionGroup], Error> {
-        guard let home = rule.home else { return .success([]) }
+    ) async -> HomeFetchOutcome {
+        guard let home = rule.home else { return HomeFetchOutcome(groups: [], failureMessage: nil) }
         do {
             let urlString = try homeURL(for: home, rule: rule, source: source)
             let response: SourceHTTPClient.Response
@@ -80,9 +84,9 @@ actor HomeService {
                 sourceId: source.manifest.id,
                 sourceName: source.manifest.name
             )
-            return .success(groups)
+            return HomeFetchOutcome(groups: groups, failureMessage: nil)
         } catch {
-            return .failure(error)
+            return HomeFetchOutcome(groups: [], failureMessage: error.localizedDescription)
         }
     }
 
