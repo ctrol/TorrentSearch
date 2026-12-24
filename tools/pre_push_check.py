@@ -207,6 +207,10 @@ def check_function_consistency():
     svc = (SRC / "Services/SearchService.swift").read_text()
     loader = (SRC / "Engine/Loader/SourceModuleLoader.swift").read_text()
     resolver = (SRC / "Engine/Parser/MagnetResolver.swift").read_text()
+    eng_src = (SRC / "Engine/Error/EngineError.swift").read_text()
+    eng_cases = re.findall(
+        r"^\s*case (\w+)", eng_src[:eng_src.index("var errorDescription")], re.M
+    )
     checks = [
         ("TorrentItem.language", "var language: String?" in item or "language: String?" in item),
         ("TorrentItem.quality", "quality: String?" in item),
@@ -241,6 +245,8 @@ def check_function_consistency():
             and "setUserAgent" in (SRC / "Engine/Network/SourceSessionStore.swift").read_text()),
         ("CF 回退: 登录捕获真实 UA",
             "navigator.userAgent" in (SRC / "Views/Sources/SourceLoginView.swift").read_text()),
+        ("EngineError switch 全覆盖",
+            all("case ." + c in eng for c in eng_cases)),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)
