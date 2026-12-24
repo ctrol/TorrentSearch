@@ -77,9 +77,10 @@ final class BrowserSession {
         return result
     }
 
-    /// 图片等资源数据：优先走常驻浏览器会话，否则带会话 Cookie/Referer 直连
+    /// 图片等资源数据：优先走常驻浏览器会话，否则带会话 Cookie/站点 Referer 直连
     func fetchData(sourceId: String, url: URL) async -> Data? {
-        if let engine = Self.engines[sourceId] {
+        let engine = Self.engines[sourceId]
+        if let engine {
             let result = try? await engine.fetch(url: url, method: "GET", headers: nil, body: nil)
             if let result, result.statusCode == 200, !result.data.isEmpty {
                 return result.data
@@ -92,10 +93,14 @@ final class BrowserSession {
         if let ua = await SourceSessionStore.shared.userAgent(for: sourceId) {
             request.setValue(ua, forHTTPHeaderField: "User-Agent")
         }
-        if let host = url.host {
-            request.setValue("https://\(host)/", forHTTPHeaderField: "Referer")
+        // 防盗链 Referer 必须是来源站点（如 https://seedog.cc/），而不是图片域名自身
+        let referer = engine?.baseURL.absoluteString ?? "https://\(url.host ?? "")/"
+        request.setValue(referer, forHTTPHeaderField: "Referer")
+        let (data, response) = (try? await URLSession.shared.data(for: request)) ?? (Data(), nil)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            return nil
         }
-        return try? await URLSession.shared.data(for: request).0
+        return data.isEmpty ? nil : data
     }
 
     private static func looksLikeChallenge(_ data: Data) -> Bool {
@@ -170,44 +175,82 @@ private final class BrowserEngine {
         let methodJS = jsLiteral(method.uppercased())
         let headersJS = jsLiteral(requestHeaders)
         let bodyJS = body.map { jsLiteral($0) } ?? "null"
+        let errorPayload = "JSON.stringify({ status: 0, url: \(urlJS), error: String(e), headers: {} })"
 
-        // callAsyncJavaScript 会把函数体包进 async 函数并等待 Promise；
-        // evaluateJavaScript 不支持返回 Promise（WKErrorJavaScriptResultTypeIsUnsupported）
-        let script = """
+        let core = """
+        const resp = await fetch(\(urlJS), {
+          method: \(methodJS),
+          headers: \(headersJS),
+          body: \(bodyJS),
+          credentials: 'include',
+          redirect: 'follow'
+        });
+        const buf = await resp.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const hs = {};
+        resp.headers.forEach((v, k) => { hs[k] = v; });
+        const payload = JSON.stringify({ status: resp.status, url: resp.url, body: btoa(bin), headers: hs });
+        """
+
+        // 首选：callAsyncJavaScript 在 .client 内容世界执行 async 函数体并等待 Promise，
+        // 不受页面 CSP（script-src 无 unsafe-eval）限制，也不会被页面脚本覆盖 fetch
+        let asyncBody = """
         try {
-          const resp = await fetch(\(urlJS), {
-            method: \(methodJS),
-            headers: \(headersJS),
-            body: \(bodyJS),
-            credentials: 'include',
-            redirect: 'follow'
-          });
-          const buf = await resp.arrayBuffer();
-          const bytes = new Uint8Array(buf);
-          let bin = '';
-          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-          const hs = {};
-          resp.headers.forEach((v, k) => { hs[k] = v; });
-          return JSON.stringify({ status: resp.status, url: resp.url, body: btoa(bin), headers: hs });
+          \(core)
+          return payload;
         } catch (e) {
-          return JSON.stringify({ status: 0, url: \(urlJS), error: String(e), headers: {} });
+          return \(errorPayload);
         }
         """
-        let raw: String?
+        var raw: String?
         do {
-            raw = try await webView.callAsyncJavaScript(
-                script,
+            let result = try await webView.callAsyncJavaScript(
+                asyncBody,
                 arguments: [:],
                 in: nil,
-                in: .page
-            ) as? String
+                in: .client
+            )
+            raw = result as? String
         } catch {
-            throw EngineError.webFetchFailed(reason: "浏览器脚本执行失败：\(error.localizedDescription)")
+            raw = nil
         }
+
+        // 兜底：某些站点 CSP / WebKit 版本下 callAsyncJavaScript 不返回结果，
+        // 改为 evaluateJavaScript 启动异步 fetch（脚本本身只返回 "ok"），Swift 轮询全局槽位
+        if raw == nil {
+            let slot = "__tsr" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+            let starter = """
+            (() => {
+              window.\(slot) = null;
+              (async () => {
+                try {
+                  \(core)
+                  window.\(slot) = payload;
+                } catch (e) {
+                  window.\(slot) = \(errorPayload);
+                }
+              })();
+              return "ok";
+            })()
+            """
+            _ = try? await webView.evaluateJavaScript(starter)
+            let deadline = Date().addingTimeInterval(30)
+            while Date() < deadline {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                if let value = try? await webView.evaluateJavaScript("window.\(slot)") as? String {
+                    _ = try? await webView.evaluateJavaScript("delete window.\(slot)")
+                    raw = value
+                    break
+                }
+            }
+        }
+
         guard let raw,
               let json = raw.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else {
-            throw EngineError.webFetchFailed(reason: "浏览器请求返回无法解析")
+            throw EngineError.webFetchFailed(reason: "浏览器请求返回无法解析（callAsyncJavaScript 与轮询兜底均失败）")
         }
         let status = (obj["status"] as? Int) ?? 0
         if status == 0 {

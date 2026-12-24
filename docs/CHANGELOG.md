@@ -1,3 +1,14 @@
+## 1.4.7
+
+- 修复：SeedHub 搜索/首页失败「浏览器请求返回无法解析」（`webFetchFailed`）
+  - 根因：`callAsyncJavaScript` 在 `.page` 内容世界执行时受站点 CSP（`script-src` 无 `unsafe-eval`）
+    影响，返回 nil/非字符串，导致 JSON 解析失败
+  - 现改用 `.client` 内容世界避免页面 CSP 与脚本冲突；并新增**轮询兜底**：
+    若 `callAsyncJavaScript` 无结果，用 `evaluateJavaScript` 启动异步 fetch（脚本只返回 "ok"），
+    由 Swift 轮询页面全局槽位取回结果，彻底绕开 Promise 返回值与 CSP 限制
+  - 同步修复海报直连回退的 `Referer`：应指向来源站点（如 `https://seedog.cc/`）而非图片域名自身
+  - 推送前检查新增 `.client` 与轮询兜底一致性检查
+
 ## 1.4.6
 
 - 修复：SeedHub 搜索/首页失败「安全连接失败 · sslError 执行 JavaScript 返回结果的类型不受支持」
