@@ -1,3 +1,12 @@
+## 1.4.0
+
+- 规则引擎：新增 `detail.magnetResolve` 磁力中转页第三跳解析（App 1.4.0+）
+  - 条目声明 `urlField` / `urlTemplate` 渲染中转页地址，抓取后按 `pattern` 提取第 1 捕获组，
+    `encoding=base64`（默认，自动补 padding）或 `plain`，回退支持明文 `magnet:` 链接
+  - 分批并发（4）+ 7 天内存缓存（上限 4096 条），单条失败不影响其他结果
+  - 导入校验：urlTemplate/urlField 至少其一、正则合法、encoding 与 maxItems 范围检查
+- HTML 取值：`attr: "title"` 为空时自动回退元素文本（SeedHub 等站点部分条目无 title 属性，避免整条丢失）
+
 ## 1.1.9
 
 - 搜索：语言 / 清晰度筛选（规则字段 `language`、`quality`/`resolution`；无字段时从标题推断）

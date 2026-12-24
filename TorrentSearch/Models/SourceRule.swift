@@ -85,6 +85,24 @@ struct SourceRule: Codable {
         let maxItems: Int?
         /// 是否在详情条目标题前拼接搜索结果标题，默认 true
         let titlePrefix: Bool?
+        /// 磁力中转解析（App 1.4.0+）：条目磁力不在详情页内、需再抓一页提取时声明
+        let magnetResolve: MagnetResolveConfig?
+    }
+
+    /// magnetResolve：条目磁力中转页解析声明（api=2，App 1.4.0+）。
+    /// 典型场景：详情页条目只有 `/link_start/?seed_id=N` 中转链接，
+    /// 磁力需抓取该页后从内嵌脚本（如 `const data="base64"`）解码获得。
+    struct MagnetResolveConfig: Codable {
+        /// 中转页地址模板，用条目字段渲染，如 "https://host/link_start/?seed_id={seed_id}"
+        let urlTemplate: String?
+        /// 或直接取条目某字段值作为中转页地址（字段值建议先 toAbsolute）
+        let urlField: String?
+        /// 磁力提取正则，取第 1 捕获组；缺省先匹配 `const data="base64"`，失败再回退明文 magnet:
+        let pattern: String?
+        /// 第 1 捕获组的编码："base64"（默认）或 "plain"
+        let encoding: String?
+        /// 每个详情页最多解析多少条中转页，缺省 8，上限 50
+        let maxItems: Int?
     }
 
     /// 首页推荐配置：抓取站点首页（或指定页），按栏目解析出影视列表与海报

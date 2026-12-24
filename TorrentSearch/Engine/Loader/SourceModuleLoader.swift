@@ -270,6 +270,27 @@ final class SourceModuleLoader {
             }
             _ = try AuthURLResolver.resolve(loginURL, base: rule.search.url, allowedHosts: manifest.hosts)
         }
+        if let resolve = rule.detail?.magnetResolve {
+            let hasTemplate = !(resolve.urlTemplate ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let hasField = !(resolve.urlField ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard hasTemplate || hasField else {
+                throw EngineError.authInvalid(reason: "magnetResolve 需要 urlTemplate 或 urlField 之一")
+            }
+            if let pattern = resolve.pattern, !pattern.isEmpty {
+                do {
+                    _ = try NSRegularExpression(pattern: pattern, options: [])
+                } catch {
+                    throw EngineError.authInvalid(reason: "magnetResolve.pattern 正则无效：\(pattern)")
+                }
+            }
+            if let encoding = resolve.encoding?.lowercased(),
+               encoding != "base64" && encoding != "plain" {
+                throw EngineError.authInvalid(reason: "magnetResolve.encoding 仅支持 base64 或 plain")
+            }
+            if let maxItems = resolve.maxItems, maxItems < 1 || maxItems > 50 {
+                throw EngineError.authInvalid(reason: "magnetResolve.maxItems 需在 1...50 之间")
+            }
+        }
     }
 
     /// 简单语义化比较：a < b

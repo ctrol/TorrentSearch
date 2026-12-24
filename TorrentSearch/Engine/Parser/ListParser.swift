@@ -21,7 +21,8 @@ enum ListParser {
         )
     }
 
-    /// 解析任意一层列表（搜索页或详情页），titlePrefix 用于在详情条目前拼接父标题
+    /// 解析任意一层列表（搜索页或详情页），titlePrefix 用于在详情条目前拼接父标题；
+    /// magnetResolve 声明时为每条条目渲染中转页地址（resolveUrl），供搜索服务第三跳解析磁力
     static func parseList(
         data: Data,
         baseURL: URL,
@@ -29,7 +30,8 @@ enum ListParser {
         encodingName: String?,
         sourceId: String,
         sourceName: String,
-        titlePrefix: String? = nil
+        titlePrefix: String? = nil,
+        magnetResolve: SourceRule.MagnetResolveConfig? = nil
     ) throws -> [TorrentItem] {
         let responseEncoding: String.Encoding = encodingName.flatMap { encodingFromName($0) } ?? .utf8
         guard let htmlOrText = String(data: data, encoding: responseEncoding) else {
@@ -54,7 +56,8 @@ enum ListParser {
                 listRule: listRule,
                 sourceId: sourceId,
                 sourceName: sourceName,
-                titlePrefix: titlePrefix
+                titlePrefix: titlePrefix,
+                magnetResolve: magnetResolve
             )
         }
 
@@ -66,7 +69,8 @@ enum ListParser {
                 listRule: listRule,
                 sourceId: sourceId,
                 sourceName: sourceName,
-                titlePrefix: titlePrefix
+                titlePrefix: titlePrefix,
+                magnetResolve: magnetResolve
             )
         case "json":
             return try parseJSON(
@@ -75,7 +79,8 @@ enum ListParser {
                 listRule: listRule,
                 sourceId: sourceId,
                 sourceName: sourceName,
-                titlePrefix: titlePrefix
+                titlePrefix: titlePrefix,
+                magnetResolve: magnetResolve
             )
         default:
             throw EngineError.invalidManifest(reason: "unsupported list.type \(listRule.type)")
@@ -132,7 +137,8 @@ enum ListParser {
         listRule: SourceRule.ListConfig,
         sourceId: String,
         sourceName: String,
-        titlePrefix: String?
+        titlePrefix: String?,
+        magnetResolve: SourceRule.MagnetResolveConfig? = nil
     ) throws -> [TorrentItem] {
         let doc = try SwiftSoup.parse(html, baseURL.absoluteString)
         let elements = try doc.select(listRule.item)
@@ -153,7 +159,8 @@ enum ListParser {
                 baseURL: baseURL,
                 sourceId: sourceId,
                 sourceName: sourceName,
-                titlePrefix: titlePrefix
+                titlePrefix: titlePrefix,
+                magnetResolve: magnetResolve
             ) {
                 items.append(item)
             }
@@ -175,7 +182,15 @@ enum ListParser {
         if attr == "text" {
             return try target.text()
         }
-        return try target.attr(attr)
+        let value = try target.attr(attr)
+        // title 属性缺失/为空时回退元素文本，避免仅因属性缺失而丢弃整条记录
+        if attr == "title" && value.trimmingCharacters(in: .whitespaces).isEmpty {
+            let text = try target.text()
+            if !text.trimmingCharacters(in: .whitespaces).isEmpty {
+                return text
+            }
+        }
+        return value
     }
 
     /// 对一组字段声明执行 HTML 元素取值（selector/attr）+ transforms；供 HomeParser 复用
@@ -248,7 +263,8 @@ enum ListParser {
                 baseURL: baseURL,
                 sourceId: sourceId,
                 sourceName: sourceName,
-                titlePrefix: titlePrefix
+                titlePrefix: titlePrefix,
+                magnetResolve: magnetResolve
             ) {
                 items.append(item)
             }
@@ -264,7 +280,8 @@ enum ListParser {
         baseURL: URL,
         sourceId: String,
         sourceName: String,
-        titlePrefix: String?
+        titlePrefix: String?,
+        magnetResolve: SourceRule.MagnetResolveConfig? = nil
     ) throws -> TorrentItem? {
         var values: [String: String?] = [:]
 
@@ -305,6 +322,23 @@ enum ListParser {
             values["detailUrl"] = rendered
         }
 
+        // api=2 可选：磁力中转页地址（urlField 取字段值，或 urlTemplate 用条目字段渲染）
+        if let resolve = magnetResolve {
+            if let field = resolve.urlField?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !field.isEmpty, let v = values[field] ?? nil, !v.isEmpty {
+                values["resolveUrl"] = v
+            } else if let template = resolve.urlTemplate?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !template.isEmpty {
+                var rendered = template
+                for (key, value) in values {
+                    if let v = value, !v.isEmpty {
+                        rendered = rendered.replacingOccurrences(of: "{\(key)}", with: v)
+                    }
+                }
+                values["resolveUrl"] = rendered
+            }
+        }
+
         let seeders = values["seeders"].flatMap { Int($0 ?? "") }
         let leechers = values["leechers"].flatMap { Int($0 ?? "") }
 
@@ -322,7 +356,8 @@ enum ListParser {
             sourceId: sourceId,
             sourceName: sourceName,
             language: language,
-            quality: quality
+            quality: quality,
+            resolveUrl: values["resolveUrl"].flatMap { $0 }
         )
     }
 

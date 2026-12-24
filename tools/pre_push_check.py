@@ -204,6 +204,9 @@ def check_function_consistency():
     smodel = (SRC / "App/SearchModel.swift").read_text()
     search_all = search + smodel
     item = (SRC / "Models/TorrentItem.swift").read_text()
+    svc = (SRC / "Services/SearchService.swift").read_text()
+    loader = (SRC / "Engine/Loader/SourceModuleLoader.swift").read_text()
+    resolver = (SRC / "Engine/Parser/MagnetResolver.swift").read_text()
     checks = [
         ("TorrentItem.language", "var language: String?" in item or "language: String?" in item),
         ("TorrentItem.quality", "quality: String?" in item),
@@ -214,6 +217,11 @@ def check_function_consistency():
         ("RootTabView 统一消费路由请求", "searchModel.start" in (SRC / "App/RootTabView.swift").read_text()),
         ("SearchView 排序菜单", "ResultSort" in search_all),
         ("TorrentRow 徽章化", "metaChip" in search),
+        ("magnetResolve: TorrentItem.resolveUrl", "resolveUrl" in item),
+        ("magnetResolve: ListParser 渲染 resolveUrl", "resolveUrl" in (SRC / "Engine/Parser/ListParser.swift").read_text()),
+        ("magnetResolve: SearchService 第三跳接入", "resolveMagnets" in svc and "MagnetResolveCache" in svc),
+        ("magnetResolve: MagnetResolver 提取与缓存", "extractMagnet" in resolver and "MagnetResolveCache" in resolver),
+        ("magnetResolve: SourceModuleLoader 校验", "magnetResolve" in loader),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)

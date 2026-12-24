@@ -15,6 +15,8 @@ struct TorrentItem: Identifiable, Hashable, Codable {
     var language: String?
     /// 源站规则字段 `quality` / `resolution`（或从标题推断）
     var quality: String?
+    /// magnetResolve 中转页地址（App 1.4.0+，不参与 id 去重）
+    var resolveUrl: String?
 
     init(
         title: String,
@@ -26,7 +28,8 @@ struct TorrentItem: Identifiable, Hashable, Codable {
         sourceId: String,
         sourceName: String,
         language: String? = nil,
-        quality: String? = nil
+        quality: String? = nil,
+        resolveUrl: String? = nil
     ) {
         self.title = title
         self.size = size
@@ -36,6 +39,7 @@ struct TorrentItem: Identifiable, Hashable, Codable {
         self.detailUrl = detailUrl
         self.sourceId = sourceId
         self.sourceName = sourceName
+        self.resolveUrl = resolveUrl
 
         let resolvedLanguage = Self.normalizeTag(language) ?? Self.inferLanguage(from: title)
         let resolvedQuality = Self.normalizeTag(quality) ?? Self.inferQuality(from: title)
