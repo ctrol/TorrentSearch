@@ -28,7 +28,7 @@ enum HomeParser {
         siteURL: URL,
         sourceId: String,
         sourceName: String,
-        detailFetcher: ((URL) async -> String?)? = nil
+        detailFetcher: (@escaping (URL) async -> String?)? = nil
     ) async throws -> [HomeSectionGroup] {
         guard let home = rule.home, home.enabled != false, !home.sections.isEmpty else { return [] }
         let text = try ListParser.decode(data, encodingName: home.encoding)
@@ -63,7 +63,7 @@ enum HomeParser {
         text: String,
         siteURL: URL,
         sourceId: String,
-        detailFetcher: ((URL) async -> String?)?
+        detailFetcher: (@escaping (URL) async -> String?)?
     ) async -> [(title: String?, items: [HomeItem])]? {
         switch section.type.lowercased() {
         case "html":
@@ -83,7 +83,7 @@ enum HomeParser {
         text: String,
         siteURL: URL,
         sourceId: String,
-        detailFetcher: ((URL) async -> String?)?
+        detailFetcher: (@escaping (URL) async -> String?)?
     ) async -> [(title: String?, items: [HomeItem])]? {
         guard let itemSelector = section.item?.trimmingCharacters(in: .whitespacesAndNewlines),
               !itemSelector.isEmpty else { return nil }
@@ -142,7 +142,7 @@ enum HomeParser {
     private static func enrichPosters(
         items: [HomeItem],
         config: SourceRule.PosterDetailConfig,
-        fetcher: (URL) async -> String?
+        fetcher: @escaping (URL) async -> String?
     ) async -> [HomeItem] {
         var result = items
         let pending = items.indices.filter { items[$0].posterURL == nil && items[$0].detailURL != nil }
@@ -182,7 +182,7 @@ enum HomeParser {
     private static func fetchPoster(
         from item: HomeItem,
         config: SourceRule.PosterDetailConfig,
-        fetcher: (URL) async -> String?
+        fetcher: @escaping (URL) async -> String?
     ) async -> URL? {
         guard let detail = item.detailURL else { return nil }
         if let cached = await posterCache.poster(for: detail) { return cached }
