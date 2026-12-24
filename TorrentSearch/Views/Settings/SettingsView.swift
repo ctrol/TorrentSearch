@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var sourceStore: SourceStore
+    @State private var imageCacheBytes: Int = 0
 
     var body: some View {
         NavigationStack {
@@ -16,6 +17,31 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("概览")
+                }
+
+                Section {
+                    NavigationLink("在线模块库") {
+                        OnlineModulesView()
+                    }
+                } header: {
+                    Text("模块")
+                } footer: {
+                    Text("从 GitHub 在线库浏览、安装与更新站源模块，免去手动导入 ZIP。")
+                }
+
+                Section {
+                    LabeledContent("图片缓存占用") {
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(imageCacheBytes), countStyle: .file))
+                    }
+                    Button("清除图片缓存", role: .destructive) {
+                        URLCache.shared.removeAllCachedResponses()
+                        refreshCacheUsage()
+                    }
+                } header: {
+                    Text("缓存")
+                } footer: {
+                    Text("海报等图片会按站点 CDN 的缓存策略保存到本地（最长 30 天），清除后下次浏览将重新下载。")
+                        .onAppear { refreshCacheUsage() }
                 }
 
                 Section {
@@ -90,5 +116,9 @@ struct SettingsView: View {
                 .foregroundStyle(Color.accentColor)
             Text(text)
         }
+    }
+
+    private func refreshCacheUsage() {
+        imageCacheBytes = URLCache.shared.currentDiskUsage + URLCache.shared.currentMemoryUsage
     }
 }

@@ -233,6 +233,11 @@ final class SourceModuleLoader {
                         throw EngineError.invalidManifest(reason: "home 模板地址必须为 https：\(template)")
                     }
                 }
+                if let posterDetail = section.posterDetail {
+                    guard !posterDetail.selector.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        throw EngineError.invalidManifest(reason: "home.sections.posterDetail 需要 selector")
+                    }
+                }
             }
         }
     }

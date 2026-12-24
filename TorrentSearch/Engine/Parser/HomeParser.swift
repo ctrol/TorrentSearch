@@ -27,15 +27,16 @@ enum HomeParser {
         rule: SourceRule,
         siteURL: URL,
         sourceId: String,
-        sourceName: String
-    ) throws -> [HomeSectionGroup] {
+        sourceName: String,
+        detailFetcher: ((URL) async -> String?)? = nil
+    ) async throws -> [HomeSectionGroup] {
         guard let home = rule.home, home.enabled != false, !home.sections.isEmpty else { return [] }
         let text = try ListParser.decode(data, encodingName: home.encoding)
         let maxSections = min(max(1, home.maxSections ?? 6), 12)
 
         var groups: [HomeSectionGroup] = []
         for (index, section) in home.sections.prefix(maxSections).enumerated() {
-            let parsed = parseSection(section, text: text, siteURL: siteURL, sourceId: sourceId) ?? []
+            let parsed = await parseSection(section, text: text, siteURL: siteURL, sourceId: sourceId, detailFetcher: detailFetcher) ?? []
             for (subIndex, entry) in parsed.enumerated() {
                 guard !entry.items.isEmpty else { continue }
                 let fallbackTitle = section.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -61,11 +62,12 @@ enum HomeParser {
         _ section: SourceRule.HomeSectionConfig,
         text: String,
         siteURL: URL,
-        sourceId: String
-    ) -> [(title: String?, items: [HomeItem])]? {
+        sourceId: String,
+        detailFetcher: ((URL) async -> String?)?
+    ) async -> [(title: String?, items: [HomeItem])]? {
         switch section.type.lowercased() {
         case "html":
-            return parseHTMLSection(section, text: text, siteURL: siteURL, sourceId: sourceId)
+            return await parseHTMLSection(section, text: text, siteURL: siteURL, sourceId: sourceId, detailFetcher: detailFetcher)
         case "json":
             return parseJSONSection(section, text: text, siteURL: siteURL, sourceId: sourceId)
         default:
@@ -80,8 +82,9 @@ enum HomeParser {
         _ section: SourceRule.HomeSectionConfig,
         text: String,
         siteURL: URL,
-        sourceId: String
-    ) -> [(title: String?, items: [HomeItem])]? {
+        sourceId: String,
+        detailFetcher: ((URL) async -> String?)?
+    ) async -> [(title: String?, items: [HomeItem])]? {
         guard let itemSelector = section.item?.trimmingCharacters(in: .whitespacesAndNewlines),
               !itemSelector.isEmpty else { return nil }
         guard let doc = try? SwiftSoup.parse(text, siteURL.absoluteString),
@@ -102,7 +105,112 @@ enum HomeParser {
             if items.count >= maxItems { break }
         }
         guard !items.isEmpty else { return nil }
+        if section.posterDetail != nil, let detailFetcher {
+            items = await enrichPosters(
+                items: items,
+                config: section.posterDetail!,
+                fetcher: detailFetcher
+            )
+        }
         return [(title: section.title?.trimmingCharacters(in: .whitespacesAndNewlines), items: items)]
+    }
+
+    // MARK: - 详情页海报补全（App 1.3.0+）
+
+    /// 详情页海报内存缓存：detailURL -> 海报 URL，带过期时间，避免重复抓取详情页
+    private actor PosterDetailCache {
+        private var store: [URL: (poster: URL, expires: Date)] = [:]
+        static let ttl: TimeInterval = 6 * 3600
+
+        func poster(for detail: URL) -> URL? {
+            guard let hit = store[detail] else { return nil }
+            if hit.expires < Date() {
+                store.removeValue(forKey: detail)
+                return nil
+            }
+            return hit.poster
+        }
+
+        func set(_ poster: URL, for detail: URL) {
+            store[detail] = (poster, Date().addingTimeInterval(Self.ttl))
+        }
+    }
+
+    private static let posterCache = PosterDetailCache()
+
+    /// 对缺少海报但有详情页地址的条目，并发（上限 4）抓详情页提取海报
+    private static func enrichPosters(
+        items: [HomeItem],
+        config: SourceRule.PosterDetailConfig,
+        fetcher: (URL) async -> String?
+    ) async -> [HomeItem] {
+        var result = items
+        let pending = items.indices.filter { items[$0].posterURL == nil && items[$0].detailURL != nil }
+        guard !pending.isEmpty else { return result }
+
+        var iterator = pending.makeIterator()
+        var remaining = pending.count
+        await withTaskGroup(of: (Int, URL?).self) { group in
+            var inflight = 0
+            func addNext(_ group: inout TaskGroup<(Int, URL?)>) {
+                guard let index = iterator.next() else { return }
+                let item = items[index]
+                group.addTask { (index, await Self.fetchPoster(from: item, config: config, fetcher: fetcher)) }
+                inflight += 1
+            }
+            for _ in 0..<min(4, pending.count) { addNext(&group) }
+            inflight = min(4, pending.count)
+            for await (index, poster) in group {
+                inflight -= 1
+                if let poster {
+                    result[index] = HomeItem(
+                        id: result[index].id,
+                        title: result[index].title,
+                        posterURL: poster,
+                        detailURL: result[index].detailURL,
+                        note: result[index].note,
+                        score: result[index].score
+                    )
+                }
+                if remaining > 0 { addNext(&group) }
+                remaining -= 1
+            }
+        }
+        return result
+    }
+
+    private static func fetchPoster(
+        from item: HomeItem,
+        config: SourceRule.PosterDetailConfig,
+        fetcher: (URL) async -> String?
+    ) async -> URL? {
+        guard let detail = item.detailURL else { return nil }
+        if let cached = await posterCache.poster(for: detail) { return cached }
+        guard let html = await fetcher(detail), !html.isEmpty else { return nil }
+        guard let doc = try? SwiftSoup.parse(html, detail.absoluteString),
+              let el = try? doc.select(config.selector).first() else { return nil }
+        let attr = (config.attr ?? "src").lowercased()
+        var raw: String?
+        if attr == "style" {
+            if let style = try? el.attr("style"), !style.isEmpty {
+                raw = style
+            }
+        } else {
+            raw = try? el.attr(attr)
+        }
+        guard var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        if attr == "style",
+           let regex = try? NSRegularExpression(pattern: "url\\(['\"]?([^'\")]+)['\"]?\\)"),
+           let match = regex.firstMatch(in: value, options: [], range: NSRange(value.startIndex..., in: value)),
+           match.numberOfRanges > 1,
+           let r = Range(match.range(at: 1), in: value) {
+            value = String(value[r]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !value.isEmpty else { return nil }
+        let resolved = URL(string: value, relativeTo: detail)?.absoluteURL
+        guard let poster = resolved else { return nil }
+        await posterCache.set(poster, for: detail)
+        return poster
     }
 
     // MARK: - JSON section

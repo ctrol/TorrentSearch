@@ -81,12 +81,37 @@ actor HomeService {
                         sourceId: source.manifest.id
                     )
                 }
-                let groups = try HomeParser.parse(
+                let groups = try await HomeParser.parse(
                     data: response.data,
                     rule: rule,
                     siteURL: response.url,
                     sourceId: source.manifest.id,
-                    sourceName: source.manifest.name
+                    sourceName: source.manifest.name,
+                    detailFetcher: { detailURL in
+                        // 详情页与首页同会话（api=2 走握手 Cookie，api=1 走共享客户端）
+                        let resp: SourceHTTPClient.Response?
+                        if rule.api >= 2 {
+                            resp = try? await AuthHandshake.shared.request(
+                                method: "GET",
+                                urlString: detailURL.absoluteString,
+                                headers: rule.search.headers,
+                                body: nil,
+                                contentType: nil,
+                                rule: rule,
+                                source: source
+                            )
+                        } else {
+                            resp = try? await SourceHTTPClient.shared.get(
+                                urlString: detailURL.absoluteString,
+                                headers: rule.search.headers,
+                                allowedHosts: source.manifest.hosts,
+                                sourceId: source.manifest.id
+                            )
+                        }
+                        guard let data = resp?.data else { return nil }
+                        return String(data: data, encoding: .utf8)
+                            ?? String(data: data, encoding: .isoLatin1)
+                    }
                 )
                 if groups.isEmpty {
                     // 站点可达但没解析出栏目：视为失败，可重试（可能是握手页/限流页）

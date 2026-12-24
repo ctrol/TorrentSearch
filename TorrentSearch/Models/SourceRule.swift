@@ -117,8 +117,18 @@ struct SourceRule: Codable {
         let posterTemplate: String?
         /// 影片页地址模板；未声明时回退到 link / detailUrl 字段
         let detailUrlTemplate: String?
+        /// 海报不在列表页时：进入各条目详情页抓取海报（App 1.3.0+，仅 type=html）
+        let posterDetail: PosterDetailConfig?
         /// 每个栏目最多展示多少条，默认 12
         let maxItems: Int?
+    }
+
+    /// posterDetail：用详情页 CSS 选择器提取海报地址
+    struct PosterDetailConfig: Codable {
+        /// 详情页海报元素的 CSS 选择器，如 "img.rounded-2"
+        let selector: String
+        /// 取值属性，默认 "src"；"style" 时自动解析 url(...) 内容
+        let attr: String?
     }
 }
 

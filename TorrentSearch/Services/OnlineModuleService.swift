@@ -25,12 +25,12 @@ struct OnlineModuleIndex: Codable {
 /// 在线模块服务：拉取清单、下载 ZIP（多镜像回落）
 enum OnlineModuleService {
     static let indexPaths = [
-        "https://raw.githubusercontent.com/ctrol/TorrentSearch/main/Module/index.json",
-        "https://cdn.jsdelivr.net/gh/ctrol/TorrentSearch@main/Module/index.json"
+        "https://raw.githubusercontent.com/ctrol/TorrentSearchModule/main/Module/index.json",
+        "https://cdn.jsdelivr.net/gh/ctrol/TorrentSearchModule@main/Module/index.json"
     ]
     static let fileBasePaths = [
-        "https://raw.githubusercontent.com/ctrol/TorrentSearch/main/Module/",
-        "https://cdn.jsdelivr.net/gh/ctrol/TorrentSearch@main/Module/"
+        "https://raw.githubusercontent.com/ctrol/TorrentSearchModule/main/Module/",
+        "https://cdn.jsdelivr.net/gh/ctrol/TorrentSearchModule@main/Module/"
     ]
 
     private static let session: URLSession = {

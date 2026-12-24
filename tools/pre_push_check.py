@@ -127,6 +127,9 @@ def check_version():
 
 # ---------------------------------------------------------------- 3. 模块检查
 def check_modules():
+    if not (Path(__file__).resolve().parent.parent / "Module").exists():
+        print("[SKIP] 模块检查（Module 目录已迁移至 TorrentSearchModule 仓库）")
+        return
     r = run([sys.executable, "tools/check_modules.py"])
     ok = r.returncode == 0
     tail = [l for l in r.stdout.splitlines() if l.startswith("[FAIL]")]
