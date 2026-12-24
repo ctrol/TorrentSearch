@@ -18,8 +18,8 @@ env:
 
 jobs:
   build:
-    # 使用标准 arm64 runner：Intel runner 容量紧张，任务易被系统取消
-    runs-on: macos-15
+    # arm64 与 Intel 分属不同容量池：优先 macos-15-intel，排队超时可切换 macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
 
     steps:
