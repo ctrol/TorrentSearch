@@ -284,6 +284,12 @@ def check_function_consistency():
             "callAsyncJavaScript(" in (SRC / "Engine/Network/BrowserSession.swift").read_text()
             and "in: .defaultClient" in (SRC / "Engine/Network/BrowserSession.swift").read_text()
             and "window.\\(slot)" in (SRC / "Engine/Network/BrowserSession.swift").read_text()),
+        ("browserMode: WebView 请求串行门闩与站点根路径",
+            "BrowserFetchGate" in (SRC / "Engine/Network/BrowserSession.swift").read_text()
+            and "Self.origin(of: baseURL)" in (SRC / "Engine/Network/BrowserSession.swift").read_text()),
+        ("browserMode: 详情失败兜底与 302 磁力提取",
+            "expanded.isEmpty ? cards : expanded" in (SRC / "Services/SearchService.swift").read_text()
+            and "finalURL.lowercased().hasPrefix(\"magnet:\")" in (SRC / "Services/SearchService.swift").read_text()),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)

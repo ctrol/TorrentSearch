@@ -79,13 +79,15 @@ actor SearchService {
             )
             let items: [TorrentItem]
             if let detail = rule.detail, detail.enabled == true, let detailList = detail.list {
-                items = await expandDetails(
+                let expanded = await expandDetails(
                     cards,
                     detail: detail,
                     detailList: detailList,
                     rule: rule,
                     source: source
                 )
+                // 详情/磁力解析全部失败时仍保留影片卡片，避免整页显示「0 条结果」
+                items = expanded.isEmpty ? cards : expanded
             } else {
                 items = cards
             }
@@ -246,9 +248,11 @@ actor SearchService {
                                 source: source
                             )
                             let text = try ListParser.decode(response.data, encodingName: encodingName)
-                            guard let magnet = MagnetResolver.extractMagnet(from: text, config: resolve) else {
-                                return (url, nil)
-                            }
+                            let finalURL = response.url.absoluteString
+                            // 中转页可能直接 302 到 magnet:，此时响应体为空，需从最终 URL 取磁力
+                            let magnet = MagnetResolver.extractMagnet(from: text, config: resolve)
+                                ?? (finalURL.lowercased().hasPrefix("magnet:") ? finalURL : nil)
+                            guard let magnet else { return (url, nil) }
                             await MagnetResolveCache.shared.set(url, magnet: magnet)
                             return (url, magnet)
                         } catch {

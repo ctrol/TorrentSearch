@@ -28,6 +28,18 @@ final class BrowserSession {
 
     private init() {}
 
+    /// 串行门闩：同一 WKWebView 上并发 JS fetch 与 warmUp 导航会互相打断，
+    /// 用门闩保证同一时刻只有一个浏览器请求在执行，其余排队等待
+    private let gate = BrowserFetchGate()
+
+    private static func origin(of url: URL) -> URL {
+        var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        comps?.path = ""
+        comps?.query = nil
+        comps?.fragment = nil
+        return comps?.url ?? url
+    }
+
     func isActive(sourceId: String) -> Bool {
         Self.engines[sourceId] != nil
     }
@@ -61,7 +73,35 @@ final class BrowserSession {
         baseURL: URL,
         hosts: [String]
     ) async throws -> Response {
-        guard await prepare(sourceId: sourceId, baseURL: baseURL, hosts: hosts) else {
+        await gate.acquire()
+        do {
+            let response = try await requestLocked(
+                sourceId: sourceId,
+                url: url,
+                method: method,
+                headers: headers,
+                body: body,
+                baseURL: baseURL,
+                hosts: hosts
+            )
+            await gate.release()
+            return response
+        } catch {
+            await gate.release()
+            throw error
+        }
+    }
+
+    private func requestLocked(
+        sourceId: String,
+        url: URL,
+        method: String,
+        headers: [String: String]?,
+        body: String?,
+        baseURL: URL,
+        hosts: [String]
+    ) async throws -> Response {
+        guard await prepare(sourceId: sourceId, baseURL: Self.origin(of: baseURL), hosts: hosts) else {
             throw EngineError.loginRequired(sourceId: sourceId)
         }
         guard let engine = Self.engines[sourceId] else {
@@ -69,7 +109,7 @@ final class BrowserSession {
         }
         var result = try await engine.fetch(url: url, method: method, headers: headers, body: body)
         if result.statusCode == 403 || Self.looksLikeChallenge(result.data) {
-            // 挑战过期或策略变化：重新加载首页再试一次
+            // 挑战过期或策略变化：重新加载站点首页再试一次
             await engine.warmUp()
             result = try await engine.fetch(url: url, method: method, headers: headers, body: body)
         }
@@ -81,7 +121,9 @@ final class BrowserSession {
     func fetchData(sourceId: String, url: URL) async -> Data? {
         let engine = Self.engines[sourceId]
         if let engine {
+            await gate.acquire()
             let result = try? await engine.fetch(url: url, method: "GET", headers: nil, body: nil)
+            await gate.release()
             if let result, result.statusCode == 200, !result.data.isEmpty {
                 return result.data
             }
@@ -149,7 +191,7 @@ private final class BrowserEngine {
     /// 加载站点首页，等待 Cloudflare 挑战自动通过（轮询标题，避免 delegate 生命周期问题）
     func warmUp() async -> Bool {
         webView.load(URLRequest(url: baseURL))
-        let deadline = Date().addingTimeInterval(18)
+        let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
             try? await Task.sleep(nanoseconds: 700_000_000)
             guard let title = try? await webView.evaluateJavaScript("document.title") as? String else { continue }
@@ -282,6 +324,31 @@ private final class BrowserEngine {
         let ua = (try? await webView.evaluateJavaScript("navigator.userAgent") as? String) ?? nil
         if let ua, !ua.isEmpty {
             await SourceSessionStore.shared.setUserAgent(ua, for: sourceId)
+        }
+    }
+}
+
+/// 常驻 WebView 请求串行门闩：避免热更新导航打断进行中的 JS fetch
+private actor BrowserFetchGate {
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        if !busy {
+            busy = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
+    func release() {
+        if let next = waiters.first {
+            waiters.removeFirst()
+            next.resume()
+        } else {
+            busy = false
         }
     }
 }
