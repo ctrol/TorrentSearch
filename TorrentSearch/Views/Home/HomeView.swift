@@ -11,6 +11,32 @@ struct HomeView: View {
     @State private var loadedAt: Date?
     @State private var toast: String?
     @State private var homeQuery = ""
+    @AppStorage("home.layoutMode") private var layoutModeRaw = HomeLayoutMode.auto.rawValue
+
+    private enum HomeLayoutMode: String, CaseIterable {
+        case auto, grid, carousel
+
+        var label: String {
+            switch self {
+            case .auto: return "自动（单分类用网格）"
+            case .grid: return "三列网格"
+            case .carousel: return "横向滑条"
+            }
+        }
+    }
+
+    private var layoutMode: HomeLayoutMode {
+        HomeLayoutMode(rawValue: layoutModeRaw) ?? .auto
+    }
+
+    /// 单分类时默认改用三列网格，避免一屏只有一行海报、下方大片留白
+    private var prefersGrid: Bool {
+        switch layoutMode {
+        case .grid: return true
+        case .carousel: return false
+        case .auto: return groups.count <= 1
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -27,6 +53,24 @@ struct HomeView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("首页")
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        ForEach(HomeLayoutMode.allCases, id: \.self) { mode in
+                            Button {
+                                layoutModeRaw = mode.rawValue
+                            } label: {
+                                if layoutMode == mode {
+                                    Label(mode.label, systemImage: "checkmark")
+                                } else {
+                                    Text(mode.label)
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: prefersGrid ? "square.grid.2x2" : "scroll")
+                    }
+                    .accessibilityLabel("切换首页排版")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await load(force: true) }
@@ -159,15 +203,29 @@ struct HomeView: View {
             }
             .padding(.horizontal)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 12) {
+            if prefersGrid {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3),
+                    spacing: 16
+                ) {
                     ForEach(group.items) { item in
-                        PosterCard(item: item, sourceId: group.sourceId) {
+                        PosterCard(item: item, sourceId: group.sourceId, layout: .grid) {
                             router.requestSearch(query: Self.cleanSearchQuery(item.title))
                         }
                     }
                 }
                 .padding(.horizontal)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(group.items) { item in
+                            PosterCard(item: item, sourceId: group.sourceId, layout: .carousel) {
+                                router.requestSearch(query: Self.cleanSearchQuery(item.title))
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                }
             }
         }
     }
@@ -256,8 +314,14 @@ struct HomeView: View {
 
 /// 海报卡片：图加载失败时用标题首字占位，并自动重试（缓解首页并发加载的偶发失败）
 struct PosterCard: View {
+    enum PosterLayout {
+        case carousel
+        case grid
+    }
+
     let item: HomeItem
     let sourceId: String
+    var layout: PosterLayout = .carousel
     let onTap: () -> Void
 
     @State private var failed = false
@@ -267,55 +331,29 @@ struct PosterCard: View {
 
     private var cardWidth: CGFloat { 118 }
     private var posterHeight: CGFloat { 164 }
+    private var textMaxWidth: CGFloat? { layout == .grid ? CGFloat.infinity : cardWidth }
 
     var body: some View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 6) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color(.tertiarySystemBackground))
-                    if let url = item.posterURL, !failed {
-                        Group {
-                            if let loadedImage {
-                                Image(uiImage: loadedImage)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fill)
-                            } else {
-                                placeholder
-                            }
+                posterArea
+                    .overlay(alignment: .topTrailing) {
+                        if let score = item.score, !score.isEmpty, score != "0" {
+                            Text(score)
+                                .font(.caption2.weight(.bold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(.yellow.opacity(0.92), in: Capsule())
+                                .foregroundStyle(.black)
+                                .padding(5)
                         }
-                        .id(retryToken)
-                        .task(id: retryToken) {
-                            loadedImage = nil
-                            if let image = await SessionPosterLoader.image(url: url, sourceId: sourceId) {
-                                loadedImage = image
-                            } else {
-                                scheduleRetry()
-                            }
-                        }
-                    } else {
-                        placeholder
                     }
-                }
-                .frame(width: cardWidth, height: posterHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(alignment: .topTrailing) {
-                    if let score = item.score, !score.isEmpty, score != "0" {
-                        Text(score)
-                            .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(.yellow.opacity(0.92), in: Capsule())
-                            .foregroundStyle(.black)
-                            .padding(5)
-                    }
-                }
 
                 Text(item.title)
                     .font(.caption.weight(.medium))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                    .frame(width: cardWidth, alignment: .leading)
+                    .frame(maxWidth: textMaxWidth, alignment: .leading)
                     .foregroundStyle(.primary)
 
                 if let note = item.note, !note.isEmpty {
@@ -323,7 +361,7 @@ struct PosterCard: View {
                         .font(.caption2)
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
-                        .frame(width: cardWidth, alignment: .leading)
+                        .frame(maxWidth: textMaxWidth, alignment: .leading)
                 }
             }
         }
@@ -336,6 +374,46 @@ struct PosterCard: View {
                 retryToken += 1
             }
         }
+    }
+
+    private var posterArea: some View {
+        let content = ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(.tertiarySystemBackground))
+            if let url = item.posterURL, !failed {
+                Group {
+                    if let loadedImage {
+                        Image(uiImage: loadedImage)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        placeholder
+                    }
+                }
+                .id(retryToken)
+                .task(id: retryToken) {
+                    loadedImage = nil
+                    if let image = await SessionPosterLoader.image(url: url, sourceId: sourceId) {
+                        loadedImage = image
+                    } else {
+                        scheduleRetry()
+                    }
+                }
+            } else {
+                placeholder
+            }
+        }
+        return Group {
+            if layout == .grid {
+                content
+                    .aspectRatio(2 / 3, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+            } else {
+                content
+                    .frame(width: cardWidth, height: posterHeight)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private static let maxRetries = 2

@@ -68,6 +68,8 @@ struct SourceRule: Codable {
         let scriptPattern: String?
         /// api=2 可选：用记录字段渲染详情 URL 模板，如 "https://host/{dir}/{id}"
         let detailUrlTemplate: String?
+        /// api=2 可选：对候选节点的 href 做整串正则匹配，过滤导航/分类链接（如 "^/movies/\\d+/?$"）
+        let itemHrefPattern: String?
     }
 
     struct FieldConfig: Codable {

@@ -149,8 +149,22 @@ enum ListParser {
             )
         }
 
+        // 可选 href 整串正则过滤：排除同路径前缀的导航/分类链接
+        let hrefRegex: NSRegularExpression? = listRule.itemHrefPattern.flatMap { pattern in
+            guard !pattern.isEmpty else { return nil }
+            return try? NSRegularExpression(pattern: pattern, options: [])
+        }
+
         var items: [TorrentItem] = []
         for el in elements.array() {
+            if let hrefRegex {
+                let href = (try? el.attr("href")) ?? ""
+                let nsHref = href as NSString
+                guard let match = hrefRegex.firstMatch(in: href, options: [], range: NSRange(location: 0, length: nsHref.length)),
+                      match.range.location == 0, match.range.length == nsHref.length else {
+                    continue
+                }
+            }
             if let item = try? buildItem(
                 rawFields: { field, config in
                     try extractHTMLField(el, config: config)

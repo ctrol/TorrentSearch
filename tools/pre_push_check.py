@@ -290,6 +290,15 @@ def check_function_consistency():
         ("browserMode: 详情失败兜底与 302 磁力提取",
             "expanded.isEmpty ? cards : expanded" in (SRC / "Services/SearchService.swift").read_text()
             and "finalURL.lowercased().hasPrefix(\"magnet:\")" in (SRC / "Services/SearchService.swift").read_text()),
+        ("list.itemHrefPattern: SourceRule 字段",
+            "itemHrefPattern" in (SRC / "Models/SourceRule.swift").read_text()),
+        ("list.itemHrefPattern: ListParser 整串正则过滤",
+            "hrefRegex" in (SRC / "Engine/Parser/ListParser.swift").read_text()
+            and "match.range.length == nsHref.length" in (SRC / "Engine/Parser/ListParser.swift").read_text()),
+        ("首页排版: 单分类自动网格与布局切换",
+            "prefersGrid" in (SRC / "Views/Home/HomeView.swift").read_text()
+            and "LazyVGrid" in (SRC / "Views/Home/HomeView.swift").read_text()
+            and "home.layoutMode" in (SRC / "Views/Home/HomeView.swift").read_text()),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)
