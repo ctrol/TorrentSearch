@@ -102,6 +102,15 @@ struct SearchView: View {
                     Text(model.filterAwareStatus(statusMessage))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    if model.magnetResolvingCount > 0 {
+                        HStack(spacing: 4) {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text("磁力补全中 \(model.magnetResolvingCount)")
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                    }
                     Spacer(minLength: 8)
                     if !model.sourceErrors.isEmpty {
                         Button("失败详情") {
@@ -265,8 +274,13 @@ struct SearchView: View {
         } else {
             List {
                 ForEach(model.displayItems) { item in
-                    TorrentRow(item: item, justCopied: model.copiedItemId == item.id) {
-                        copyMagnet(item)
+                    TorrentRow(
+                        item: item,
+                        justCopied: model.copiedItemId == item.id,
+                        canResolve: !item.hasMagnet && item.resolveUrl != nil,
+                        isResolving: !item.hasMagnet && item.resolveUrl != nil && model.magnetResolvingCount > 0
+                    ) {
+                        Task { await copyMagnet(item) }
                     }
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .listRowSeparator(.hidden)
@@ -394,9 +408,16 @@ struct SearchView: View {
 
     // MARK: - Actions
 
-    private func copyMagnet(_ item: TorrentItem) {
-        guard let magnet = item.magnet, item.hasMagnet else {
-            showToast("无有效磁力链接")
+    @MainActor
+    private func copyMagnet(_ item: TorrentItem) async {
+        var resolved = item
+        if !resolved.hasMagnet, let url = resolved.resolveUrl, !url.isEmpty {
+            if let magnet = await model.resolveMagnetNow(for: resolved) {
+                resolved.magnet = magnet
+            }
+        }
+        guard let magnet = resolved.magnet, resolved.hasMagnet else {
+            showToast("该资源暂未解析出磁力链接")
             return
         }
         Clipboard.copy(magnet)
@@ -430,6 +451,8 @@ struct SearchView: View {
 struct TorrentRow: View {
     let item: TorrentItem
     var justCopied: Bool = false
+    var canResolve: Bool = false
+    var isResolving: Bool = false
     let onCopy: () -> Void
 
     var body: some View {
@@ -473,15 +496,15 @@ struct TorrentRow: View {
 
             Button(action: onCopy) {
                 Label(
-                    justCopied ? "已复制" : (item.hasMagnet ? "复制磁力" : "无磁力链接"),
+                    buttonTitle,
                     systemImage: justCopied ? "checkmark.circle.fill" : (item.hasMagnet ? "link" : "link.badge.plus")
                 )
                 .font(.subheadline.weight(.medium))
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
-            .tint(justCopied ? .green : (item.hasMagnet ? .accentColor : .secondary))
-            .disabled(!item.hasMagnet)
+            .tint(justCopied ? .green : (item.hasMagnet || canResolve ? .accentColor : .secondary))
+            .disabled(!item.hasMagnet && !canResolve)
             .animation(.easeInOut(duration: 0.2), value: justCopied)
         }
         .padding(14)
@@ -490,6 +513,13 @@ struct TorrentRow: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(AppTheme.subtleBorder, lineWidth: 1)
         )
+    }
+
+    private var buttonTitle: String {
+        if justCopied { return "已复制" }
+        if item.hasMagnet { return "复制磁力" }
+        if canResolve { return isResolving ? "解析中 · 点此获取" : "获取磁力" }
+        return "无磁力链接"
     }
 
     private func metaChip(

@@ -4,7 +4,7 @@ import Foundation
 /// 抓取条目声明的中转页地址，按正则提取磁力（缺省支持 `const data="base64"` 与明文 magnet:）。
 enum MagnetResolver {
     /// 默认提取：优先内嵌脚本 base64（`const data="..."`），失败再回退明文 magnet:
-    private static let defaultBase64Pattern = "const\\s+data\\s*=\\s*[\"']([A-Za-z0-9+/=]+)[\"']"
+    private static let defaultBase64Pattern = "(?:const|var)\\s+data\\s*=\\s*[\"']([A-Za-z0-9+/=]+)[\"']"
     private static let plainMagnetPattern = "magnet:\\?[^\\s\"'<>\\\\]+"
 
     static func extractMagnet(from text: String, config: SourceRule.MagnetResolveConfig) -> String? {

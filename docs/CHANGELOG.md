@@ -1,3 +1,16 @@
+## 1.5.0
+
+- 修复：搜索结果有资源但全部「无磁力链接」
+  - 根因：SeedHub 详情页混合了两种 `/link_start/` 跳转——磁力资源为 `?seed_id=数字`，网盘资源为 `?redirect_to=pan_id_...`；
+    原规则未区分二者，且 `MagnetResolver` 只匹配 `const data`，不兼容 `var data`
+  - 新增 `list.itemContainsSelector`（候选节点内部必须包含指定 CSS 选择器），SeedHub 1.2.3 精确筛选
+    `a[href*='/link_start/?seed_id=']` 磁力条目；`MagnetResolver` 兼容 `const|var data`
+- 优化：搜索耗时过长
+  - 根因：磁力第三跳在 `BrowserFetchGate` 串行门闩下阻塞搜索首屏（4 详情 + 16 中转 ≈ 20 次串行请求）
+  - 现改为**结果先出、磁力后台渐进补全**：搜索仅抓搜索页与详情页，结果立即展示；
+    后台分批解析磁力并热更新列表，顶部显示「磁力补全中 N」；点击「获取磁力」可即时解析单条
+  - 配套 SeedHub 1.2.3：`detail.maxItems` 降至 3、后台磁力解析上限 16；规范文档双仓库同步
+
 ## 1.4.9
 
 - 修复：SeedHub 搜索结果错误地抓到「电影 / 动漫 / 剧集」等分类信息，而非影片

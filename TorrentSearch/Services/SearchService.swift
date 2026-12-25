@@ -178,16 +178,8 @@ actor SearchService {
                                 titlePrefix: detail.titlePrefix == false ? nil : card.title,
                                 magnetResolve: detail.magnetResolve
                             )
-                            // api=2 可选：磁力中转页第三跳解析（App 1.4.0+）
-                            if let resolve = detail.magnetResolve {
-                                items = await self.resolveMagnets(
-                                    items,
-                                    resolve: resolve,
-                                    encodingName: detail.encoding ?? rule.search.encoding,
-                                    rule: rule,
-                                    source: source
-                                )
-                            }
+                            // 磁力中转页解析移到搜索结果展示后由 SearchModel 后台渐进执行，
+                            // 避免串行浏览器请求阻塞首屏结果（App 1.5.0+）
                             return items
                         } catch {
                             return []
@@ -205,27 +197,22 @@ actor SearchService {
         return all
     }
 
-    /// magnetResolve 第三跳：逐条抓取中转页并提取磁力；分批并发（4）+ 缓存，失败不阻塞其他条目
-    private func resolveMagnets(
-        _ items: [TorrentItem],
+    /// magnetResolve 第三跳：按中转页地址批量解析磁力，返回 `url -> magnet` 映射。
+    /// 分批并发（4）+ 缓存，失败不阻塞其他条目；供后台渐进补全与点击即时解析复用。
+    func resolveMagnetsMap(
+        urls: [String],
         resolve: SourceRule.MagnetResolveConfig,
         encodingName: String?,
         rule: SourceRule,
         source: InstalledSource
-    ) async -> [TorrentItem] {
-        let maxItems = min(max(1, resolve.maxItems ?? 8), 50)
-        var urls: [String] = []
-        for item in items where (item.magnet ?? "").isEmpty {
-            guard let url = item.resolveUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !url.isEmpty, !urls.contains(url) else { continue }
-            urls.append(url)
-            if urls.count >= maxItems { break }
-        }
-        guard !urls.isEmpty else { return items }
+    ) async -> [String: String] {
+        let unique = Array(Set(urls.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }))
+            .filter { !$0.isEmpty }
+        guard !unique.isEmpty else { return [:] }
 
         var magnets: [String: String] = [:]
         var pending: [String] = []
-        for url in urls {
+        for url in unique {
             if let cached = await MagnetResolveCache.shared.get(url) {
                 magnets[url] = cached
             } else {
@@ -235,6 +222,7 @@ actor SearchService {
 
         let batchSize = 4
         for start in stride(from: 0, to: pending.count, by: batchSize) {
+            if Task.isCancelled { break }
             let batch = pending[start..<min(start + batchSize, pending.count)]
             await withTaskGroup(of: (String, String?).self) { group in
                 for url in batch {
@@ -265,14 +253,6 @@ actor SearchService {
                 }
             }
         }
-
-        return items.map { item in
-            guard (item.magnet ?? "").isEmpty,
-                  let url = item.resolveUrl,
-                  let magnet = magnets[url] else { return item }
-            var copy = item
-            copy.magnet = magnet
-            return copy
-        }
+        return magnets
     }
 }

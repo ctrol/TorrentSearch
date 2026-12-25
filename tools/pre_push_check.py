@@ -299,6 +299,16 @@ def check_function_consistency():
             "prefersGrid" in (SRC / "Views/Home/HomeView.swift").read_text()
             and "LazyVGrid" in (SRC / "Views/Home/HomeView.swift").read_text()
             and "home.layoutMode" in (SRC / "Views/Home/HomeView.swift").read_text()),
+        ("list.itemContainsSelector: 字段与候选节点过滤",
+            "itemContainsSelector" in (SRC / "Models/SourceRule.swift").read_text()
+            and "itemContainsSelector" in (SRC / "Engine/Parser/ListParser.swift").read_text()),
+        ("磁力后台渐进补全与点击即时解析",
+            "resolveMagnetsMap" in (SRC / "Services/SearchService.swift").read_text()
+            and "resolveMagnetsInBackground" in (SRC / "App/SearchModel.swift").read_text()
+            and "resolveMagnetNow" in (SRC / "App/SearchModel.swift").read_text()
+            and "获取磁力" in (SRC / "Views/Search/SearchView.swift").read_text()),
+        ("MagnetResolver 支持 const/var data",
+            "(?:const|var)" in (SRC / "Engine/Parser/MagnetResolver.swift").read_text()),
     ]
     for name, ok in checks:
         check(f"功能一致性: {name}", ok)

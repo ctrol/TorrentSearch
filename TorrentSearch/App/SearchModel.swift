@@ -27,6 +27,8 @@ final class SearchModel: ObservableObject {
     @Published var isSearching = false
     @Published var statusMessage: String?
     @Published var copiedItemId: String?
+    /// 后台正在补全磁力的条目数（0 表示已完成）
+    @Published var magnetResolvingCount = 0
 
     /// 排序方式（跨搜索保留）
     @Published var sortOrder: ResultSort = .relevance
@@ -37,6 +39,9 @@ final class SearchModel: ObservableObject {
     @Published var sourceFilter: String? = nil
 
     private var searchTask: Task<Void, Never>?
+    private var magnetTask: Task<Void, Never>?
+    private var magnetContext: [String: (source: InstalledSource, rule: SourceRule)] = [:]
+    private var searchToken = UUID()
 
     private init() {}
 
@@ -108,6 +113,10 @@ final class SearchModel: ObservableObject {
             query = raw
         }
         searchTask?.cancel()
+        magnetTask?.cancel()
+        magnetTask = nil
+        searchToken = UUID()
+        magnetResolvingCount = 0
         searchTask = Task { await runSearch() }
     }
 
@@ -137,9 +146,12 @@ final class SearchModel: ObservableObject {
         settingsStore.addHistory(q)
 
         var rules: [String: SourceRule] = [:]
+        magnetContext = [:]
         for s in enabled {
             do {
-                rules[s.manifest.id] = try sourceStore.rule(for: s)
+                let rule = try sourceStore.rule(for: s)
+                rules[s.manifest.id] = rule
+                magnetContext[s.manifest.id] = (s, rule)
             } catch let error as EngineError {
                 sourceErrors.append(
                     SourceSearchResult(
@@ -207,5 +219,72 @@ final class SearchModel: ObservableObject {
             statusMessage = "\(successCount) 成功 / \(failures.count) 失败 · \(unique.count) 条"
         }
         isSearching = false
+
+        let token = searchToken
+        magnetTask = Task { await resolveMagnetsInBackground(token: token) }
+    }
+
+    /// 搜索结果先展示，磁力中转页在后台渐进补全，避免串行浏览器请求拖慢首屏
+    private func resolveMagnetsInBackground(token: UUID) async {
+        var bySource: [String: [TorrentItem]] = [:]
+        for item in items where item.resolveUrl != nil && (item.magnet ?? "").isEmpty {
+            bySource[item.sourceId, default: []].append(item)
+        }
+        guard !bySource.isEmpty else { return }
+        magnetResolvingCount = bySource.values.reduce(0) { $0 + $1.count }
+
+        for (sourceId, groupItems) in bySource {
+            if Task.isCancelled || token != searchToken { return }
+            guard let ctx = magnetContext[sourceId],
+                  let resolve = ctx.rule.detail?.magnetResolve else {
+                magnetResolvingCount = max(0, magnetResolvingCount - groupItems.count)
+                continue
+            }
+            let limit = min(max(1, resolve.maxItems ?? 8), 50)
+            let urls = Array(groupItems.prefix(limit).compactMap { $0.resolveUrl })
+            let encoding = ctx.rule.detail?.encoding ?? ctx.rule.search.encoding
+            let map = await SearchService.shared.resolveMagnetsMap(
+                urls: urls,
+                resolve: resolve,
+                encodingName: encoding,
+                rule: ctx.rule,
+                source: ctx.source
+            )
+            if Task.isCancelled || token != searchToken { return }
+            applyMagnets(map)
+            magnetResolvingCount = max(0, magnetResolvingCount - groupItems.count)
+        }
+        if token == searchToken { magnetResolvingCount = 0 }
+    }
+
+    /// 用户点击「获取磁力」时即时解析单条，成功后直接写回结果
+    func resolveMagnetNow(for item: TorrentItem) async -> String? {
+        guard let url = item.resolveUrl,
+              (item.magnet ?? "").isEmpty,
+              let ctx = magnetContext[item.sourceId],
+              let resolve = ctx.rule.detail?.magnetResolve else { return nil }
+        let encoding = ctx.rule.detail?.encoding ?? ctx.rule.search.encoding
+        let map = await SearchService.shared.resolveMagnetsMap(
+            urls: [url],
+            resolve: resolve,
+            encodingName: encoding,
+            rule: ctx.rule,
+            source: ctx.source
+        )
+        guard let magnet = map[url] else { return nil }
+        applyMagnets([url: magnet])
+        return magnet
+    }
+
+    private func applyMagnets(_ map: [String: String]) {
+        guard !map.isEmpty else { return }
+        items = items.map { item in
+            guard (item.magnet ?? "").isEmpty,
+                  let url = item.resolveUrl,
+                  let magnet = map[url] else { return item }
+            var copy = item
+            copy.magnet = magnet
+            return copy
+        }
     }
 }

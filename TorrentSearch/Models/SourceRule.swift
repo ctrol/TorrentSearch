@@ -70,6 +70,8 @@ struct SourceRule: Codable {
         let detailUrlTemplate: String?
         /// api=2 可选：对候选节点的 href 做整串正则匹配，过滤导航/分类链接（如 "^/movies/\\d+/?$"）
         let itemHrefPattern: String?
+        /// api=2 可选：候选节点内部必须包含该 CSS 选择器才保留（如 "a[href*='/link_start/?seed_id=']"）
+        let itemContainsSelector: String?
     }
 
     struct FieldConfig: Codable {

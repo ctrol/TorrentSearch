@@ -165,6 +165,11 @@ enum ListParser {
                     continue
                 }
             }
+            // 可选子节点存在性过滤：例如只保留含磁力 seed_id 跳转的资源行
+            if let required = listRule.itemContainsSelector, !required.isEmpty {
+                let missing = (try? el.select(required))?.isEmpty() ?? true
+                if missing { continue }
+            }
             if let item = try? buildItem(
                 rawFields: { field, config in
                     try extractHTMLField(el, config: config)
